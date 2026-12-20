@@ -1,0 +1,239 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.AgentId
+import com.example.data.MilestoneStatus
+import com.example.data.TaskCategory
+import com.example.data.TaskPriority
+import com.example.data.TaskRecurrence
+import com.example.local.KabeeshLocalDatabase
+import com.example.local.LocalWorkspaceRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LocalWorkspacePersistenceTest {
+
+    private lateinit var context: Context
+    private lateinit var dbName: String
+    private lateinit var db: KabeeshLocalDatabase
+    private lateinit var repo: LocalWorkspaceRepository
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        dbName = "test_kabeesh_${System.nanoTime()}.db"
+        db = Room.databaseBuilder(
+            context,
+            KabeeshLocalDatabase::class.java,
+            dbName,
+        ).allowMainThreadQueries().build()
+        repo = LocalWorkspaceRepository(db)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun seedStarterTemplates_populatesUncompletedItemsAtZeroProgress() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        val inserted = repo.seedStarterTemplates("2026-12").getOrThrow()
+
+        assertEquals(17, inserted)
+        val tasks = repo.observeTasks().first()
+        val permanent = tasks.filter { it.categoryEnum == TaskCategory.PERMANENT }
+        val monthly = tasks.filter { it.categoryEnum == TaskCategory.MONTHLY }
+        val milestones = repo.observeMilestones().first()
+
+        assertEquals(5, permanent.size)
+        assertEquals(5, monthly.size)
+        assertEquals(7, milestones.size)
+        assertTrue(tasks.none { it.completed })
+        assertTrue(tasks.all { it.streakCount == 0L && it.bestStreak == 0L })
+        assertTrue(milestones.all { it.statusEnum == MilestoneStatus.NOT_STARTED })
+        assertTrue(milestones.all { it.completedDeliverables.isEmpty() })
+
+        // Calling seed again should not duplicate existing starter items
+        val insertedSecondRun = repo.seedStarterTemplates("2026-12").getOrThrow()
+        assertEquals(0, insertedSecondRun)
+    }
+
+    @Test
+    fun createTask_persistsAcrossDatabaseReopen() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.createTask(
+            title = "Practice SQL joins",
+            description = "Work through 5 query drills",
+            category = TaskCategory.PERMANENT,
+            recurrence = TaskRecurrence.DAILY,
+            customDays = null,
+            priority = TaskPriority.HIGH,
+            monthKey = "",
+            deadline = null,
+            assignedAgent = AgentId.DAILY_TASK,
+        ).getOrThrow()
+
+        // Close and reopen the file-backed SQLite database to verify durability
+        db.close()
+        db = Room.databaseBuilder(
+            context,
+            KabeeshLocalDatabase::class.java,
+            dbName,
+        ).allowMainThreadQueries().build()
+        repo = LocalWorkspaceRepository(db)
+
+        val tasks = repo.observeTasks().first()
+        assertEquals(1, tasks.size)
+        assertEquals("Practice SQL joins", tasks.first().title)
+        assertEquals(TaskCategory.PERMANENT, tasks.first().categoryEnum)
+        assertEquals(TaskPriority.HIGH, tasks.first().priorityEnum)
+    }
+
+    @Test
+    fun toggleTaskCompleted_updatesPermanentStreakHonestly() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.createTask(
+            title = "Daily 30 min study",
+            description = null,
+            category = TaskCategory.PERMANENT,
+            recurrence = TaskRecurrence.DAILY,
+            customDays = null,
+            priority = TaskPriority.HIGH,
+            monthKey = "",
+            deadline = null,
+            assignedAgent = AgentId.STUDY,
+        ).getOrThrow()
+
+        val initial = repo.observeTasks().first().first()
+        assertEquals(0L, initial.streakCount)
+        assertEquals(0L, initial.bestStreak)
+
+        // Complete once today -> streak 1, best 1
+        repo.toggleTaskCompleted(initial).getOrThrow()
+        val completed = repo.observeTasks().first().first()
+        assertTrue(completed.completed)
+        assertEquals(1L, completed.streakCount)
+        assertEquals(1L, completed.bestStreak)
+        assertNotNull(completed.lastCompletedDate)
+
+        // Un-complete same day -> streak reverts to 0, best remains 1
+        repo.toggleTaskCompleted(completed).getOrThrow()
+        val reverted = repo.observeTasks().first().first()
+        assertFalse(reverted.completed)
+        assertEquals(0L, reverted.streakCount)
+        assertEquals(1L, reverted.bestStreak)
+    }
+
+    @Test
+    fun toggleTaskPaused_togglesPermanentTaskPausedState() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.seedStarterTemplates("2026-12").getOrThrow()
+
+        val perm = repo.observeTasks().first().first { it.categoryEnum == TaskCategory.PERMANENT }
+        assertFalse(perm.paused)
+
+        repo.toggleTaskPaused(perm).getOrThrow()
+        val paused = repo.observeTasks().first().first { it.id == perm.id }
+        assertTrue(paused.paused)
+
+        repo.toggleTaskPaused(paused).getOrThrow()
+        val resumed = repo.observeTasks().first().first { it.id == perm.id }
+        assertFalse(resumed.paused)
+    }
+
+    @Test
+    fun archiveMonthAndRollOver_archivesMonthlyOnlyAndPreservesPermanentTasks() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.seedStarterTemplates("2026-12").getOrThrow()
+
+        // Mark one permanent task completed so we can verify its streak is preserved
+        val permBefore = repo.observeTasks().first().first { it.categoryEnum == TaskCategory.PERMANENT }
+        repo.toggleTaskCompleted(permBefore).getOrThrow()
+
+        // Archive December and roll over to January with fresh monthly starters
+        val archivedCount = repo.archiveMonthAndRollOver(
+            targetMonthKey = "2027-01",
+            createStarterTasks = true,
+        ).getOrThrow()
+
+        assertEquals(5, archivedCount)
+        val profile = repo.observeProfile().first()
+        assertEquals("2027-01", profile.activeMonthKey)
+
+        val allTasks = repo.observeTasks().first()
+        val permanentAfter = allTasks.filter { it.categoryEnum == TaskCategory.PERMANENT }
+        val archivedMonthly = allTasks.filter { it.categoryEnum == TaskCategory.MONTHLY && it.archived }
+        val activeMonthly = allTasks.filter { it.categoryEnum == TaskCategory.MONTHLY && !it.archived }
+
+        assertEquals(5, permanentAfter.size)
+        assertTrue(permanentAfter.none { it.archived })
+        val trackedPerm = permanentAfter.first { it.id == permBefore.id }
+        assertTrue(trackedPerm.completed)
+        assertEquals(1L, trackedPerm.streakCount)
+
+        assertEquals(5, archivedMonthly.size)
+        assertTrue(archivedMonthly.all { it.monthKey == "2026-12" })
+
+        assertEquals(5, activeMonthly.size)
+        assertTrue(activeMonthly.all { it.monthKey == "2027-01" && !it.completed })
+    }
+
+    @Test
+    fun updateMilestone_persistsStatusNotesAndDeliverables() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.seedStarterTemplates("2026-12").getOrThrow()
+
+        val phase1 = repo.observeMilestones().first().first { it.phaseNumber == 1L }
+        val firstDeliverable = phase1.deliverables.first()
+        repo.updateMilestone(
+            milestone = phase1,
+            status = MilestoneStatus.IN_PROGRESS,
+            notes = "Mapped public onboarding flow and micro-interaction timing.",
+            completedDeliverables = listOf(firstDeliverable),
+        ).getOrThrow()
+
+        val updated = repo.observeMilestones().first().first { it.id == phase1.id }
+        assertEquals(MilestoneStatus.IN_PROGRESS, updated.statusEnum)
+        assertEquals("Mapped public onboarding flow and micro-interaction timing.", updated.notes)
+        assertEquals(listOf(firstDeliverable), updated.completedDeliverables)
+    }
+
+    @Test
+    fun deleteTask_and_updateDisplayName_persistChanges() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.createTask(
+            title = "Temporary task",
+            description = null,
+            category = TaskCategory.MONTHLY,
+            recurrence = TaskRecurrence.NONE,
+            customDays = null,
+            priority = TaskPriority.LOW,
+            monthKey = "2026-12",
+            deadline = "2026-12-31",
+            assignedAgent = AgentId.CAREER,
+        ).getOrThrow()
+
+        val created = repo.observeTasks().first().first()
+        repo.deleteTask(created.id).getOrThrow()
+        assertTrue(repo.observeTasks().first().isEmpty())
+
+        repo.updateDisplayName("Kabeesh Dev").getOrThrow()
+        assertEquals("Kabeesh Dev", repo.observeProfile().first().displayName)
+    }
+}

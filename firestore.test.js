@@ -1,0 +1,243 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_123";
+const BOB_UID = "bob_456";
+
+const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated user cannot read or write any workspace path", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("tasks").get());
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("tasks").doc("t1").set({
+      userId: ALICE_UID,
+      title: "Bad",
+      category: "PERMANENT",
+      recurrence: "DAILY",
+      priority: "HIGH",
+      completed: false,
+      paused: false,
+      archived: false,
+      monthKey: "",
+      streakCount: 0,
+      bestStreak: 0,
+      assignedAgent: "DAILY_TASK",
+      createdAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Owner can create/update profile and cannot list users or tamper immutable fields", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Kabeesh",
+      email: "kabeesh@example.com",
+      activeMonthKey: "2026-12",
+      approvalRequiredDefault: true,
+      starterSeeded: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(aliceDb.collection("users").get());
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      displayName: "Kabeesh Dev",
+      approvalRequiredDefault: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject ghost field injection
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      isAdmin: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Owner can CRUD permanent & monthly tasks, cross-user denied, @DocumentId rejected", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("tasks").doc("task_1").set({
+      userId: ALICE_UID,
+      title: "Daily study for 30 minutes",
+      description: "Focus on Kotlin and AI",
+      category: "PERMANENT",
+      recurrence: "DAILY",
+      priority: "HIGH",
+      completed: false,
+      paused: false,
+      archived: false,
+      monthKey: "",
+      streakCount: 0,
+      bestStreak: 0,
+      assignedAgent: "STUDY",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Partial update toggling completion & streak
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("tasks").doc("task_1").update({
+      completed: true,
+      streakCount: 1,
+      bestStreak: 1,
+      lastCompletedDate: "2026-12-20",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Subcollection list works even when empty or populated
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("tasks").get());
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("tasks").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("tasks").doc("task_1").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("tasks").doc("task_1").update({
+      completed: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject writing @DocumentId key `id`
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("tasks").doc("task_2").set({
+      id: "task_2",
+      userId: ALICE_UID,
+      title: "Bad id field",
+      category: "MONTHLY",
+      recurrence: "NONE",
+      priority: "LOW",
+      completed: false,
+      paused: false,
+      archived: false,
+      monthKey: "2026-12",
+      streakCount: 0,
+      bestStreak: 0,
+      assignedAgent: "CAREER",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject future timestamp
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("tasks").doc("task_future").set({
+      userId: ALICE_UID,
+      title: "Future timestamp",
+      category: "MONTHLY",
+      recurrence: "NONE",
+      priority: "LOW",
+      completed: false,
+      paused: false,
+      archived: false,
+      monthKey: "2026-12",
+      streakCount: 0,
+      bestStreak: 0,
+      assignedAgent: "CAREER",
+      createdAt: new Date(Date.now() + 60000),
+      updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+});
+
+test("Study milestones, integrations, and immutable chat messages follow rules", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("studyMilestones").doc("brilliant_p1").set({
+      userId: ALICE_UID,
+      projectId: "brilliant_re",
+      phaseNumber: 1,
+      title: "Phase 1: Research",
+      summary: "Analyze publicly observable UX",
+      status: "IN_PROGRESS",
+      notes: "Initial observations",
+      deliverables: ["Define target audience"],
+      completedDeliverables: [],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("integrations").doc("github").set({
+      userId: ALICE_UID,
+      platform: "GITHUB",
+      handle: "kabeesh-dev",
+      connectionStatus: "PROFILE_LINKED_ONLY",
+      requireApproval: true,
+      notes: "Personal repos",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("chatMessages").doc("msg_1").set({
+      userId: ALICE_UID,
+      agentId: "MANAGER",
+      role: "USER",
+      content: "Give me today's tasks.",
+      requiresApproval: false,
+      createdAt: created,
+    })
+  );
+
+  // Chat messages are append-only (no update)
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("chatMessages").doc("msg_1").update({
+      content: "Tampered",
+    })
+  );
+});

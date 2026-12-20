@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User workspace profile and preferences stored per authenticated account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "User email address (private to owner)." },
+        "activeMonthKey": { "type": "string", "description": "Current active monthly task cycle key (YYYY-MM)." },
+        "approvalRequiredDefault": { "type": "boolean", "description": "Whether external actions require explicit approval." },
+        "starterSeeded": { "type": "boolean", "description": "Whether initial workspace templates have been initialized." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when profile was created." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when profile was updated." }
+      },
+      "required": ["userId", "displayName", "activeMonthKey", "approvalRequiredDefault", "starterSeeded", "createdAt", "updatedAt"]
+    },
+    "WorkspaceTask": {
+      "title": "WorkspaceTask",
+      "description": "A permanent recurring task or monthly cycle task.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Short actionable task title." },
+        "description": { "type": "string", "description": "Optional details for the task." },
+        "category": { "type": "string", "enum": ["PERMANENT", "MONTHLY"], "description": "Task persistence category." },
+        "recurrence": { "type": "string", "enum": ["DAILY", "WEEKLY", "CUSTOM", "NONE"], "description": "Recurrence schedule for permanent tasks." },
+        "customDays": { "type": "string", "description": "Custom schedule label (e.g. Mon,Wed,Fri)." },
+        "priority": { "type": "string", "enum": ["HIGH", "MEDIUM", "LOW"], "description": "Task priority level." },
+        "completed": { "type": "boolean", "description": "Whether task is completed for current period." },
+        "paused": { "type": "boolean", "description": "Whether a permanent task is paused." },
+        "archived": { "type": "boolean", "description": "Whether a monthly task is archived from a prior cycle." },
+        "monthKey": { "type": "string", "description": "Cycle key (YYYY-MM) for monthly tasks, empty for permanent." },
+        "deadline": { "type": "string", "description": "Optional deadline date label (YYYY-MM-DD)." },
+        "streakCount": { "type": "integer", "description": "Current completion streak." },
+        "bestStreak": { "type": "integer", "description": "Highest completion streak achieved." },
+        "lastCompletedDate": { "type": "string", "description": "ISO date string of last completion (YYYY-MM-DD)." },
+        "assignedAgent": { "type": "string", "enum": ["MANAGER", "DAILY_TASK", "STUDY", "GITHUB", "CAREER", "RESEARCH"], "description": "Primary agent responsible for assisting with this task." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "title", "category", "recurrence", "priority", "completed", "paused", "archived", "monthKey", "streakCount", "bestStreak", "assignedAgent", "createdAt", "updatedAt"]
+    },
+    "StudyMilestone": {
+      "title": "StudyMilestone",
+      "description": "Milestone phase inside the Brilliant App Reverse Engineering Study Project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "projectId": { "type": "string", "description": "Study project identifier." },
+        "phaseNumber": { "type": "integer", "description": "Phase sequence number (1..7)." },
+        "title": { "type": "string", "description": "Phase title." },
+        "summary": { "type": "string", "description": "Educational goal summary." },
+        "status": { "type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "COMPLETED"], "description": "Milestone completion state." },
+        "notes": { "type": "string", "description": "User study notes and observations." },
+        "deliverables": { "type": "array", "description": "List of original project deliverables." },
+        "completedDeliverables": { "type": "array", "description": "List of completed deliverable labels." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "projectId", "phaseNumber", "title", "summary", "status", "notes", "deliverables", "completedDeliverables", "createdAt", "updatedAt"]
+    },
+    "PlatformIntegration": {
+      "title": "PlatformIntegration",
+      "description": "Honest connection status and configuration for an external career platform.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "platform": { "type": "string", "enum": ["GITHUB", "LINKEDIN", "UNSTOP", "DEVPOST", "DEV_TO"], "description": "Target platform identifier." },
+        "handle": { "type": "string", "description": "Public username or handle (no passwords or tokens)." },
+        "profileUrl": { "type": "string", "description": "Optional public profile URL." },
+        "connectionStatus": { "type": "string", "enum": ["NOT_CONNECTED", "PROFILE_LINKED_ONLY", "OAUTH_REQUIRED"], "description": "Honest connection state." },
+        "requireApproval": { "type": "boolean", "description": "Require manual approval before any external action." },
+        "notes": { "type": "string", "description": "User goals or notes for this platform." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "platform", "handle", "connectionStatus", "requireApproval", "notes", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A message in the central multi-agent AI chat interface.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "agentId": { "type": "string", "enum": ["MANAGER", "DAILY_TASK", "STUDY", "GITHUB", "CAREER", "RESEARCH"], "description": "Agent involved in this message." },
+        "role": { "type": "string", "enum": ["USER", "AGENT"], "description": "Message author role." },
+        "content": { "type": "string", "description": "Message body text." },
+        "requiresApproval": { "type": "boolean", "description": "Whether message contains a draft requiring manual approval before external action." },
+        "approvalNote": { "type": "string", "description": "Explanation of external action requiring approval." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." }
+      },
+      "required": ["userId", "agentId", "role", "content", "requiresApproval", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user private workspace profile and settings."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/WorkspaceTask" },
+      "description": "User permanent and monthly tasks."
+    },
+    "/users/{userId}/studyMilestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/StudyMilestone" },
+      "description": "Brilliant App reverse engineering study milestones."
+    },
+    "/users/{userId}/integrations/{platformId}": {
+      "schema": { "$ref": "#/entities/PlatformIntegration" },
+      "description": "Honest external platform integration configs."
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Persistent multi-agent AI chat history."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Kabeesh AI",
+  "description": "Personal multi-agent AI workspace for daily and monthly tasks, study tracking, coding growth, and career platform management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
