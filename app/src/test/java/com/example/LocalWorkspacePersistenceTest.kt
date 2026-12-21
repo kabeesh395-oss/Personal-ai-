@@ -236,4 +236,17 @@ class LocalWorkspacePersistenceTest {
         repo.updateDisplayName("Kabeesh Dev").getOrThrow()
         assertEquals("Kabeesh Dev", repo.observeProfile().first().displayName)
     }
+
+    @Test
+    fun invalidRolloverMonth_doesNotArchiveOrChangeCycle() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.seedStarterTemplates("2026-12").getOrThrow()
+        val before = repo.observeTasks().first()
+        val month = repo.observeProfile().first().activeMonthKey
+        for (invalid in listOf("2027-00", "2027-13", "2027-1", "invalid")) {
+            assertTrue(repo.archiveMonthAndRollOver(invalid, true).isFailure)
+            assertEquals(before, repo.observeTasks().first())
+            assertEquals(month, repo.observeProfile().first().activeMonthKey)
+        }
+    }
 }
