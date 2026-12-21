@@ -1,5 +1,6 @@
 package com.example.local
 
+import androidx.room.withTransaction
 import com.example.data.AgentId
 import com.example.data.BRILLIANT_PROJECT_ID
 import com.example.data.MilestoneStatus
@@ -259,41 +260,44 @@ class LocalWorkspaceRepository(
         targetMonthKey: String,
         createStarterTasks: Boolean,
     ): Result<Int> = runCatching {
-        require(Regex("^[0-9]{4}-[0-9]{2}$").matches(targetMonthKey)) {
-            "Month cycle must use YYYY-MM format."
+        require(Regex("^[0-9]{4}-(0[1-9]|1[0-2])$").matches(targetMonthKey)) {
+            "Month cycle must use a valid YYYY-MM format."
         }
-        val now = System.currentTimeMillis()
-        val archivedCount = taskDao.archiveActiveMonthlyTasks(now)
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            val archivedCount = taskDao.archiveActiveMonthlyTasks(now)
 
-        if (createStarterTasks) {
-            val newMonthly = StarterTemplates.monthlyTasks.map { seed ->
-                LocalTaskEntity(
-                    id = "${seed.id}_${targetMonthKey.replace("-", "_")}_${UUID.randomUUID().toString().take(6)}",
-                    title = seed.title,
-                    description = seed.description,
-                    category = TaskCategory.MONTHLY.name,
-                    recurrence = TaskRecurrence.NONE.name,
-                    customDays = null,
-                    priority = seed.priority.name,
-                    completed = false,
-                    paused = false,
-                    archived = false,
-                    monthKey = targetMonthKey,
-                    deadline = null,
-                    streakCount = 0L,
-                    bestStreak = 0L,
-                    lastCompletedDate = null,
-                    assignedAgent = seed.agent.name,
-                    createdAtMs = now,
-                    updatedAtMs = now,
-                )
+            if (createStarterTasks) {
+                val newMonthly = StarterTemplates.monthlyTasks.map { seed ->
+                    LocalTaskEntity(
+                        id = "${seed.id}_${targetMonthKey.replace("-", "_")}_${UUID.randomUUID().toString().take(6)}",
+                        title = seed.title,
+                        description = seed.description,
+                        category = TaskCategory.MONTHLY.name,
+                        recurrence = TaskRecurrence.NONE.name,
+                        customDays = null,
+                        priority = seed.priority.name,
+                        completed = false,
+                        paused = false,
+                        archived = false,
+                        monthKey = targetMonthKey,
+                        deadline = null,
+                        streakCount = 0L,
+                        bestStreak = 0L,
+                        lastCompletedDate = null,
+                        assignedAgent = seed.agent.name,
+                        createdAtMs = now,
+                        updatedAtMs = now,
+                    )
+                }
+                taskDao.upsertAll(newMonthly)
             }
-            taskDao.upsertAll(newMonthly)
-        }
 
-        val currentMeta = metaDao.getMeta() ?: defaultMeta()
-        metaDao.upsertMeta(currentMeta.copy(activeMonthKey = targetMonthKey, updatedAtMs = now))
-        archivedCount
+            val currentMeta = metaDao.getMeta() ?: defaultMeta()
+            metaDao.upsertMeta(currentMeta.copy(activeMonthKey = targetMonthKey, updatedAtMs = now))
+            archivedCount
+
+        }
     }
 
     suspend fun updateMilestone(
