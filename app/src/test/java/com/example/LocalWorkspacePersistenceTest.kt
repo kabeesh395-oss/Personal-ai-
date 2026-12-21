@@ -249,6 +249,7 @@ class LocalWorkspacePersistenceTest {
             assertEquals(month, repo.observeProfile().first().activeMonthKey)
         }
     }
+
     @Test
     fun rolloverFailure_rollsBackArchivalAndStarterTaskInsertions() = runBlocking {
         repo.ensureInitialized().getOrThrow()
@@ -262,7 +263,7 @@ class LocalWorkspacePersistenceTest {
         db.openHelper.writableDatabase.execSQL(
             """
             CREATE TRIGGER fail_rollover_meta_update
-            BEFORE UPDATE ON local_meta
+            BEFORE INSERT ON local_meta
             WHEN NEW.id = 'workspace_meta'
             BEGIN
                 SELECT RAISE(ABORT, 'simulated rollover failure');
