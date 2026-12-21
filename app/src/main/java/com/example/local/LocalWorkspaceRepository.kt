@@ -377,9 +377,25 @@ class LocalWorkspaceRepository(
         require(Regex("^[0-9]{4}-(0[1-9]|1[0-2])$").matches(targetMonthKey)) {
             "Month cycle must use a valid YYYY-MM format."
         }
+
         db.withTransaction {
             val now = System.currentTimeMillis()
+            val activeMonthlyBefore = taskDao.getActiveTasksByCategory(TaskCategory.MONTHLY.name)
             val archivedCount = taskDao.archiveActiveMonthlyTasks(now)
+
+            activeMonthlyBefore.forEach { task ->
+                db.taskHistoryDao().insert(
+                    LocalTaskHistoryEntity(
+                        id = UUID.randomUUID().toString(),
+                        taskId = task.id,
+                        taskTitle = task.title,
+                        category = task.category,
+                        action = "ARCHIVED",
+                        dateKey = currentDateKey(),
+                        createdAtMs = now,
+                    )
+                )
+            }
 
             if (createStarterTasks) {
                 val newMonthly = StarterTemplates.monthlyTasks.map { seed ->
@@ -410,9 +426,10 @@ class LocalWorkspaceRepository(
             val currentMeta = metaDao.getMeta() ?: defaultMeta()
             metaDao.upsertMeta(currentMeta.copy(activeMonthKey = targetMonthKey, updatedAtMs = now))
             archivedCount
-
         }
     }
+
+    // ── Legacy Milestone Support (Preserved for Existing Tests) ─────────────
 
     suspend fun updateMilestone(
         milestone: StudyMilestone,
