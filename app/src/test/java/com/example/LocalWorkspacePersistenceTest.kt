@@ -236,4 +236,48 @@ class LocalWorkspacePersistenceTest {
         repo.updateDisplayName("Kabeesh Dev").getOrThrow()
         assertEquals("Kabeesh Dev", repo.observeProfile().first().displayName)
     }
+
+    @Test
+    fun invalidRolloverMonth_doesNotArchiveOrChangeCycle() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.seedStarterTemplates("2026-12").getOrThrow()
+        val before = repo.observeTasks().first()
+        val month = repo.observeProfile().first().activeMonthKey
+        for (invalid in listOf("2027-00", "2027-13", "2027-1", "invalid")) {
+            assertTrue(repo.archiveMonthAndRollOver(invalid, true).isFailure)
+            assertEquals(before, repo.observeTasks().first())
+            assertEquals(month, repo.observeProfile().first().activeMonthKey)
+        }
+    }
+    @Test
+    fun rolloverFailure_rollsBackArchivalAndStarterTaskInsertions() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.seedStarterTemplates("2026-12").getOrThrow()
+
+        val tasksBefore = repo.observeTasks().first()
+        val monthBefore = repo.observeProfile().first().activeMonthKey
+
+        // Force the final metadata write to fail after task archival and starter insertion.
+        // A Room transaction must roll both earlier writes back.
+        db.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_rollover_meta_update
+            BEFORE UPDATE ON local_meta
+            WHEN NEW.id = 'workspace_meta'
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated rollover failure');
+            END
+            """.trimIndent()
+        )
+
+        val result = repo.archiveMonthAndRollOver(
+            targetMonthKey = "2027-01",
+            createStarterTasks = true,
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals(tasksBefore, repo.observeTasks().first())
+        assertEquals(monthBefore, repo.observeProfile().first().activeMonthKey)
+    }
+
 }
