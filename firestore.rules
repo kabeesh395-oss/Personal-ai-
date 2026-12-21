@@ -105,6 +105,32 @@ service cloud.firestore {
         isValidTimestamp(data.createdAt);
     }
 
+    function isValidPersonalMemory(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.category in [
+          'PREFERENCES',
+          'LEARNING_GOALS',
+          'TECHNICAL_SKILLS',
+          'ACTIVE_PROJECTS',
+          'CAREER_GOALS',
+          'STUDY_PROGRESS',
+          'TASK_PREFERENCES',
+          'DECISIONS',
+          'AGENT_INTERACTIONS'
+        ] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 1200 &&
+        data.confidence in ['CONFIRMED', 'ASSUMPTION'] &&
+        data.source in ['USER', 'CHAT', 'STUDY', 'TASK', 'AGENT'] &&
+        data.tagsCsv is string && data.tagsCsv.size() <= 200 &&
+        data.pinned is bool &&
+        data.contentHash is string && data.contentHash.size() >= 16 && data.contentHash.size() <= 128 &&
+        data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0 &&
+        data.deleted is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -205,6 +231,39 @@ service cloud.firestore {
         allow update: if false;
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(messageId);
+      }
+
+      match /personalMemories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(memoryId) &&
+          incoming().keys().hasAll([
+            'userId', 'category', 'title', 'content', 'confidence', 'source',
+            'tagsCsv', 'pinned', 'contentHash', 'clientUpdatedAtMs', 'deleted',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'category', 'title', 'content', 'confidence', 'source',
+            'tagsCsv', 'pinned', 'contentHash', 'clientUpdatedAtMs', 'deleted',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidPersonalMemory(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(memoryId) &&
+          isValidPersonalMemory(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'title', 'content', 'confidence', 'tagsCsv',
+            'pinned', 'contentHash', 'clientUpdatedAtMs', 'deleted', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(memoryId);
       }
     }
   }

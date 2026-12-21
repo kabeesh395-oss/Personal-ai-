@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RocketLaunch
@@ -50,12 +51,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AgentId
+import com.example.data.DailyAssistantBrief
+import com.example.data.EligibilityMatcher
 import com.example.data.MilestoneStatus
 import com.example.data.NavSection
 import com.example.data.StudyMilestone
 import com.example.data.TaskCategory
 import com.example.data.UserProfile
 import com.example.data.WorkspaceTask
+import com.example.local.LocalSavedOpportunityEntity
+import com.example.study.LessonProgress
+import com.example.study.StudyCatalog
+import com.example.study.StudyProfileSummary
 import com.example.ui.components.AgentAvatar
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GlassCard
@@ -86,18 +93,28 @@ fun DashboardScreen(
     onAskAgent: (AgentId, String) -> Unit,
     onSeedStarters: () -> Unit,
     localOnlyMode: Boolean = false,
+    studyStats: StudyProfileSummary = StudyProfileSummary(),
+    studyProgress: Map<String, LessonProgress> = emptyMap(),
+    githubUsername: String = "",
+    savedResearchCount: Int = 0,
+    savedOpportunities: List<LocalSavedOpportunityEntity> = emptyList(),
+    dailyBrief: DailyAssistantBrief? = null,
 ) {
     val permanentActive = tasks.filter { it.categoryEnum == TaskCategory.PERMANENT && !it.paused }
     val permDone = permanentActive.count { it.completed }
     val monthlyActive = tasks.filter { it.categoryEnum == TaskCategory.MONTHLY && !it.archived }
     val monthDone = monthlyActive.count { it.completed }
-    val bestStreak = tasks.filter { it.categoryEnum == TaskCategory.PERMANENT }.maxOfOrNull { it.bestStreak } ?: 0L
-    val completedPhases = milestones.count { it.statusEnum == MilestoneStatus.COMPLETED }
-    val totalPhases = milestones.size
+    val bestStreak = maxOf(
+        tasks.filter { it.categoryEnum == TaskCategory.PERMANENT }.maxOfOrNull { it.bestStreak } ?: 0L,
+        studyStats.bestStreak.toLong(),
+    )
+    val allLessons = StudyCatalog.allLessons()
+    val completedLessons = allLessons.count { studyProgress[it.id]?.isCompleted == true }
+    val recommendedLesson = StudyCatalog.recommendedNextLesson(studyProgress)
 
     val permProgress = if (permanentActive.isEmpty()) 0f else permDone.toFloat() / permanentActive.size
     val monthProgress = if (monthlyActive.isEmpty()) 0f else monthDone.toFloat() / monthlyActive.size
-    val studyProgress = if (totalPhases == 0) 0f else completedPhases.toFloat() / totalPhases
+    val studyProgressFraction = if (allLessons.isEmpty()) 0f else completedLessons.toFloat() / allLessons.size
 
     LazyColumn(
         modifier = Modifier
@@ -147,8 +164,8 @@ fun DashboardScreen(
                     ) {
                         NeonBadge(text = "CYCLE $activeMonthKey", color = NeonCyan)
                         NeonBadge(
-                            text = if (localOnlyMode) "LOCAL SQLITE" else "6 AGENTS READY",
-                            color = if (localOnlyMode) NeonAmber else NeonEmerald,
+                            text = if (localOnlyMode) "LOCAL + LIVE AI" else "CLOUD + LIVE AI",
+                            color = if (localOnlyMode) NeonCyan else NeonEmerald,
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -160,44 +177,36 @@ fun DashboardScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (localOnlyMode) {
-                            "Phase 1 local-only workspace. Tasks, streaks, and Brilliant RE milestones persist on this device."
+                            "Tasks, interactive study, research, and chat save locally in SQLite. AI Tutor & GitHub API run live."
                         } else {
-                            "Your multi-agent workspace is synced. Focus on high-signal progress today."
+                            "Your multi-agent workspace is synced with Google Cloud. Focus on high-signal progress today."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                     )
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (localOnlyMode) {
-                            NeonButton(
-                                text = "Open Study",
-                                icon = Icons.Rounded.School,
-                                onClick = { onNavigate(NavSection.STUDY) },
-                                modifier = Modifier.testTag("dashboard_open_study_button"),
-                            )
-                        } else {
-                            NeonButton(
-                                text = "Ask Manager",
-                                icon = Icons.Rounded.AutoAwesome,
-                                onClick = {
-                                    onAskAgent(AgentId.MANAGER, "Give me today's prioritized plan based on my tasks.")
-                                },
-                                modifier = Modifier.testTag("dashboard_ask_manager_button"),
-                            )
-                        }
+                        NeonButton(
+                            text = "Start Studying",
+                            icon = Icons.Rounded.School,
+                            onClick = { onNavigate(NavSection.STUDY) },
+                            modifier = Modifier.testTag("dashboard_open_study_button"),
+                        )
                         Box(
                             modifier = Modifier
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(ObsidianBg.copy(alpha = 0.72f))
                                 .border(1.dp, NeonPurple.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                                .clickable { onNavigate(NavSection.TASKS) }
-                                .padding(horizontal = 16.dp),
+                                .clickable {
+                                    onAskAgent(AgentId.MANAGER, "Give me today's prioritized plan based on my tasks and study progress.")
+                                }
+                                .padding(horizontal = 16.dp)
+                                .testTag("dashboard_ask_manager_button"),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Open Tasks",
+                                text = "Ask Manager",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = TextPrimary,
                             )
@@ -208,12 +217,12 @@ fun DashboardScreen(
         }
 
         // First-time empty workspace onboarding helper
-        if (tasks.isEmpty() && milestones.isEmpty()) {
+        if (tasks.isEmpty()) {
             item {
                 EmptyStateCard(
-                    title = "Initialize your starter workspace",
-                    message = "Load your 5 permanent habits, 5 monthly goals, 7 Brilliant App RE phases, and 5 platform templates. All start at 0% with zero fake progress.",
-                    actionLabel = if (isSeeding) "Setting up…" else "Load Starter Workspace",
+                    title = "Load starter tasks",
+                    message = "Add 5 permanent daily/weekly habits and 5 monthly goals starting at 0% with zero fake progress.",
+                    actionLabel = if (isSeeding) "Setting up…" else "Load Starter Tasks",
                     onAction = { if (!isSeeding) onSeedStarters() },
                     icon = Icons.Rounded.RocketLaunch,
                     modifier = Modifier.testTag("seed_workspace_card"),
@@ -263,21 +272,183 @@ fun DashboardScreen(
                     onClick = { onNavigate(NavSection.ANALYTICS) },
                 )
                 MetricTile(
-                    label = "Brilliant RE",
-                    value = if (totalPhases == 0) "Not set" else "$completedPhases / $totalPhases",
+                    label = "Study Lab",
+                    value = "$completedLessons / ${allLessons.size}",
                     accent = NeonBlue,
                     icon = Icons.Rounded.School,
-                    progress = studyProgress,
+                    progress = studyProgressFraction,
                     modifier = Modifier.weight(1f),
                     onClick = { onNavigate(NavSection.STUDY) },
                 )
             }
         }
 
-        // Agent Fleet Status Strip (Cloud AI mode only — never fake AI in Phase 1 local mode)
-        if (!localOnlyMode) item {
+        // Recommended Next Lesson & Workspace Shortcuts
+        if (recommendedLesson != null) {
+            item {
+                GlassCard(
+                    glowColor = Color(recommendedLesson.course.track.accentHex),
+                    contentPadding = 16.dp,
+                    onClick = { onNavigate(NavSection.STUDY) },
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        NeonBadge(text = "UP NEXT IN STUDY", color = Color(recommendedLesson.course.track.accentHex))
+                        NeonBadge(text = "${studyStats.totalXp} XP · Goal ${studyStats.lessonsCompletedToday}/${studyStats.dailyGoalLessons}", color = NeonAmber)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(recommendedLesson.lesson.title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text(
+                        text = "${recommendedLesson.course.title} · ${recommendedLesson.lesson.estimatedMinutes} min · ${recommendedLesson.reason}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+        }
+
+        // Quick Workspace Links (GitHub, Research, Career)
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassCard(
+                    modifier = Modifier.weight(1f),
+                    glowColor = NeonEmerald,
+                    contentPadding = 12.dp,
+                    onClick = { onNavigate(NavSection.GITHUB) },
+                ) {
+                    Text("GitHub", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(
+                        text = if (githubUsername.isBlank()) "Not linked" else "@$githubUsername",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonEmerald,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                GlassCard(
+                    modifier = Modifier.weight(1f),
+                    glowColor = NeonPurple,
+                    contentPadding = 12.dp,
+                    onClick = { onNavigate(NavSection.RESEARCH) },
+                ) {
+                    Text("Research", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(
+                        text = "$savedResearchCount saved briefs",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonPurple,
+                        maxLines = 1,
+                    )
+                }
+                GlassCard(
+                    modifier = Modifier.weight(1f),
+                    glowColor = NeonAmber,
+                    contentPadding = 12.dp,
+                    onClick = { onNavigate(NavSection.INTEGRATIONS) },
+                ) {
+                    Text("Career", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(
+                        text = if (savedOpportunities.isEmpty()) "5 platforms" else "${savedOpportunities.size} saved",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonAmber,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Phase 6: Intelligent Daily Assistant Overview (deduplicated, real data only)
+        if (dailyBrief != null) {
+            item {
+                DailyAssistantCard(brief = dailyBrief, onNavigate = onNavigate)
+            }
+        }
+
+        // Phase 5: Honest Upcoming Deadlines Card (real saved opportunities only)
+        val upcomingOpportunities = savedOpportunities
+            .filter { it.trackerStatus != "ARCHIVED" && it.trackerStatus != "REJECTED" }
+            .mapNotNull { opp ->
+                val days = EligibilityMatcher.daysUntilDeadline(opp.deadline)
+                if (days != null && days in 0..30) opp to days else null
+            }
+            .sortedBy { it.second }
+        if (upcomingOpportunities.isNotEmpty()) {
+            item {
+                GlassCard(
+                    glowColor = NeonAmber,
+                    contentPadding = 14.dp,
+                    onClick = { onNavigate(NavSection.INTEGRATIONS) },
+                    modifier = Modifier.testTag("dashboard_upcoming_deadlines_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = NeonAmber,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Upcoming Deadlines",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                            )
+                        }
+                        NeonBadge(
+                            text = "${upcomingOpportunities.size} within 30d",
+                            color = NeonAmber,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    upcomingOpportunities.take(3).forEach { (opp, daysLeft) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = opp.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${opp.category} · ${opp.deadline}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            NeonBadge(
+                                text = when (daysLeft) {
+                                    0 -> "TODAY"
+                                    1 -> "1 DAY"
+                                    else -> "${daysLeft}D"
+                                },
+                                color = if (daysLeft <= 3) NeonAmber else NeonCyan,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Agent Fleet Status Strip
+        item {
             SectionHeader(
-                title = "Agent Fleet",
+                title = "AI Agent Fleet",
                 subtitle = "Tap any agent to start a guided conversation",
                 trailing = {
                     TextButton(onClick = { onNavigate(NavSection.AGENTS) }) {

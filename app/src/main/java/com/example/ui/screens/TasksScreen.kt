@@ -60,6 +60,8 @@ import com.example.data.TaskPriority
 import com.example.data.TaskRecurrence
 import com.example.data.WorkspaceTask
 import com.example.data.nextMonthKey
+import com.example.data.previousMonthKey
+import com.example.local.LocalTaskHistoryEntity
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.NeonBadge
@@ -104,23 +106,35 @@ fun TasksScreen(
     onDeleteTask: (String) -> Unit,
     onArchiveAndRollOver: (targetMonthKey: String, createStarterTasks: Boolean) -> Unit,
     localOnlyMode: Boolean = false,
+    taskHistory: List<LocalTaskHistoryEntity> = emptyList(),
 ) {
     var selectedTab by remember { mutableStateOf(TaskCategory.PERMANENT) }
-    var showArchivedMonthly by remember { mutableStateOf(false) }
+    var monthlyFilter by remember { mutableStateOf("ACTIVE") } // ACTIVE | PREV | ARCHIVED
+    var showHistory by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<WorkspaceTask?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showRollOverDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<WorkspaceTask?>(null) }
+
+    val prevMonthKey = remember(activeMonthKey) { previousMonthKey(activeMonthKey) }
+    val showArchivedMonthly = monthlyFilter != "ACTIVE"
 
     val permanentTasks = tasks
         .filter { it.categoryEnum == TaskCategory.PERMANENT }
         .sortedWith(compareBy({ it.paused }, { it.completed }, { it.priorityEnum.sortOrder }))
 
     val monthlyTasks = tasks
-        .filter { it.categoryEnum == TaskCategory.MONTHLY && it.archived == showArchivedMonthly }
+        .filter { task ->
+            task.categoryEnum == TaskCategory.MONTHLY && when (monthlyFilter) {
+                "ACTIVE" -> !task.archived
+                "PREV" -> task.archived && task.monthKey == prevMonthKey
+                else -> task.archived
+            }
+        }
         .sortedWith(compareBy({ it.completed }, { it.priorityEnum.sortOrder }))
 
     val archivedCount = tasks.count { it.categoryEnum == TaskCategory.MONTHLY && it.archived }
+    val prevMonthCount = tasks.count { it.categoryEnum == TaskCategory.MONTHLY && it.archived && it.monthKey == prevMonthKey }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -178,21 +192,35 @@ fun TasksScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !showArchivedMonthly,
-                            onClick = { showArchivedMonthly = false },
-                            label = { Text("Active ($activeMonthKey)") },
-                        )
-                        FilterChip(
-                            selected = showArchivedMonthly,
-                            onClick = { showArchivedMonthly = true },
-                            label = { Text("Archived ($archivedCount)") },
-                        )
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = monthlyFilter == "ACTIVE",
+                                onClick = { monthlyFilter = "ACTIVE" },
+                                label = { Text("Active ($activeMonthKey)") },
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = monthlyFilter == "PREV",
+                                onClick = { monthlyFilter = "PREV" },
+                                label = { Text("Prev $prevMonthKey ($prevMonthCount)") },
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = monthlyFilter == "ARCHIVED",
+                                onClick = { monthlyFilter = "ARCHIVED" },
+                                label = { Text("All Archived ($archivedCount)") },
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { showRollOverDialog = true },
@@ -217,15 +245,72 @@ fun TasksScreen(
                         glowColor = if (selectedTab == TaskCategory.PERMANENT) NeonCyan else NeonPurple,
                         contentPadding = 12.dp,
                     ) {
-                        Text(
-                            text = if (selectedTab == TaskCategory.PERMANENT) {
-                                "Permanent tasks stay active across every month until you manually pause or delete them."
-                            } else {
-                                "Monthly tasks reset cleanly on rollover: prior items are archived, permanent tasks are never touched."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (selectedTab == TaskCategory.PERMANENT) {
+                                    "Permanent tasks stay active across every month until paused or deleted."
+                                } else {
+                                    "Monthly rollover archives completed and incomplete tasks while keeping Permanent tasks untouched."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selectedTab == TaskCategory.PERMANENT && taskHistory.isNotEmpty()) {
+                                TextButton(onClick = { showHistory = !showHistory }) {
+                                    Text(
+                                        if (showHistory) "Hide Log" else "History (${taskHistory.size})",
+                                        color = NeonCyan,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (selectedTab == TaskCategory.PERMANENT && showHistory && taskHistory.isNotEmpty()) {
+                    item {
+                        GlassCard(glowColor = NeonEmerald, contentPadding = 12.dp) {
+                            Text(
+                                text = "Recent Completion & Action History",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            taskHistory.take(15).forEach { entry ->
+                                val color = when (entry.action) {
+                                    "COMPLETED" -> NeonEmerald
+                                    "PAUSED" -> NeonAmber
+                                    "ARCHIVED" -> NeonPurple
+                                    else -> TextSecondary
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "${entry.dateKey} · ${entry.taskTitle}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextPrimary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = entry.action,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = color,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -430,21 +515,15 @@ private fun TaskManagementCard(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (localOnlyMode) {
-                                "Streak: ${task.streakCount}  ·  Best: ${task.bestStreak}"
-                            } else {
-                                "Streak: ${task.streakCount}  ·  Best: ${task.bestStreak}  ·  "
-                            },
+                            text = "Streak: ${task.streakCount}  ·  Best: ${task.bestStreak}  ·  ",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary,
                         )
-                        if (!localOnlyMode) {
-                            Text(
-                                text = task.agentEnum.displayName.replace(" Agent", ""),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = agentColor(task.agentEnum),
-                            )
-                        }
+                        Text(
+                            text = task.agentEnum.displayName.replace(" Agent", ""),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = agentColor(task.agentEnum),
+                        )
                     }
                 }
             }
@@ -581,16 +660,14 @@ private fun TaskEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (!localOnlyMode) {
-                    Text("Assigned Agent", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AgentId.entries) { a ->
-                            FilterChip(
-                                selected = agent == a,
-                                onClick = { agent = a },
-                                label = { Text(a.displayName.replace(" Agent", "")) },
-                            )
-                        }
+                Text("Assigned Agent", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AgentId.entries) { a ->
+                        FilterChip(
+                            selected = agent == a,
+                            onClick = { agent = a },
+                            label = { Text(a.displayName.replace(" Agent", "")) },
+                        )
                     }
                 }
             }

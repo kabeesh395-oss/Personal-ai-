@@ -92,6 +92,27 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." }
       },
       "required": ["userId", "agentId", "role", "content", "requiresApproval", "createdAt"]
+    },
+    "PersonalMemory": {
+      "title": "PersonalMemory",
+      "description": "User-approved personal memory record synced across authenticated devices (secret-free).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "category": { "type": "string", "enum": ["PREFERENCES", "LEARNING_GOALS", "TECHNICAL_SKILLS", "ACTIVE_PROJECTS", "CAREER_GOALS", "STUDY_PROGRESS", "TASK_PREFERENCES", "DECISIONS", "AGENT_INTERACTIONS"] },
+        "title": { "type": "string", "description": "Short memory title." },
+        "content": { "type": "string", "description": "Memory text (screened by MemorySecretGuard)." },
+        "confidence": { "type": "string", "enum": ["CONFIRMED", "ASSUMPTION"] },
+        "source": { "type": "string", "enum": ["USER", "CHAT", "STUDY", "TASK", "AGENT"] },
+        "tagsCsv": { "type": "string", "description": "Comma-separated tags." },
+        "pinned": { "type": "boolean" },
+        "contentHash": { "type": "string", "description": "SHA-256 fingerprint for deduplication." },
+        "clientUpdatedAtMs": { "type": "integer", "description": "Client edit timestamp for conflict detection." },
+        "deleted": { "type": "boolean", "description": "Tombstone flag for cross-device deletion sync." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "title", "content", "confidence", "source", "tagsCsv", "pinned", "contentHash", "clientUpdatedAtMs", "deleted", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -114,6 +135,10 @@
     "/users/{userId}/chatMessages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Persistent multi-agent AI chat history."
+    },
+    "/users/{userId}/personalMemories/{memoryId}": {
+      "schema": { "$ref": "#/entities/PersonalMemory" },
+      "description": "User-approved personal memories synced securely across devices."
     }
   }
 }

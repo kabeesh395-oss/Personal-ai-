@@ -12,10 +12,13 @@ import java.util.Locale
 enum class NavSection(val label: String, val shortLabel: String) {
     DASHBOARD("Dashboard", "Home"),
     STUDY("Study", "Study"),
-    AGENTS("Agents", "Agents"),
+    AGENTS("AI Agents", "Agents"),
     TASKS("Tasks", "Tasks"),
-    INTEGRATIONS("Integrations", "Links"),
-    CHAT("Chat", "Chat"),
+    GITHUB("GitHub", "GitHub"),
+    INTEGRATIONS("Career Integrations", "Career"),
+    CHAT("AI Chat", "Chat"),
+    MEMORY("Memory", "Memory"),
+    RESEARCH("Research", "Research"),
     ANALYTICS("Analytics", "Stats"),
     SETTINGS("Settings", "Settings"),
 }
@@ -57,15 +60,15 @@ enum class AgentId(
     ),
     STUDY(
         displayName = "Study Agent",
-        roleTitle = "Brilliant RE & Learning",
-        shortDescription = "Guides your original Brilliant App reverse engineering project, explains concepts, and drafts quizzes.",
+        roleTitle = "Interactive AI Tutor",
+        shortDescription = "Acts as your Socratic tutor across Math, Python, DSA, AI/ML, Critical Thinking, and Systems Thinking.",
         accentHex = 0xFFA855F7,
         starterPrompts = listOf(
-            "Continue my Brilliant App project.",
-            "Help me learn Python with a 30-minute active drill.",
-            "Quiz me on system architecture basics.",
+            "Explain gradient descent visually using a hill analogy.",
+            "Quiz me on Python list comprehensions with step-by-step hints.",
+            "Walk me through binary search time complexity interactively.",
         ),
-        capabilities = listOf("UI/UX observation notes", "Architecture planning", "Interactive quizzes", "Concept tutoring"),
+        capabilities = listOf("Socratic hints", "Visual analogies", "Interactive quizzes", "Concept mastery"),
         requiresApprovalForExternal = false,
     ),
     GITHUB(
@@ -250,6 +253,8 @@ data class UserProfile(
     val activeMonthKey: String = currentMonthKey(),
     val approvalRequiredDefault: Boolean = true,
     val starterSeeded: Boolean = false,
+    val memoryEnabled: Boolean = true,
+    val preferredAiModel: String = AiModelProfile.AUTO_FREE.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
@@ -313,6 +318,7 @@ data class PlatformIntegration(
     val connectionStatus: String = IntegrationStatus.NOT_CONNECTED.name,
     val requireApproval: Boolean = true,
     val notes: String = "",
+    val lastSyncedAtMs: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -330,10 +336,43 @@ data class ChatMessage(
     val content: String = "",
     val requiresApproval: Boolean = false,
     val approvalNote: String? = null,
+    val threadId: String = "default",
+    val attachmentLabel: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
 ) {
     val agentEnum: AgentId get() = AgentId.fromRaw(agentId)
     val roleEnum: MessageRole get() = MessageRole.fromRaw(role)
+}
+
+enum class AiModelProfile(
+    val displayName: String,
+    val providerLabel: String,
+    val detail: String,
+    val allowsCloudAi: Boolean,
+) {
+    AUTO_FREE(
+        displayName = "Gemini 4 Hydrogen (Auto Failover)",
+        providerLabel = "Firebase AI Logic · Free Tier",
+        detail = "Primary: gemini-4-hydrogen (LOW thinking). Auto-failover on timeout/quota to gemini-3.5-flash-lite (MINIMAL).",
+        allowsCloudAi = true,
+    ),
+    FLASH_LITE(
+        displayName = "Gemini 3.5 Flash-Lite (Fast)",
+        providerLabel = "Firebase AI Logic · Free Tier",
+        detail = "Low-latency gemini-3.5-flash-lite (MINIMAL thinking) for quick tasks and lighter free-tier usage.",
+        allowsCloudAi = true,
+    ),
+    LOCAL_ONLY_OFF(
+        displayName = "Cloud AI Disabled (Local-Only)",
+        providerLabel = "On-Device Privacy Mode",
+        detail = "Blocks all cloud AI calls. Local Room SQLite tasks, Study courses, and checklists keep working offline.",
+        allowsCloudAi = false,
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): AiModelProfile =
+            entries.firstOrNull { it.name == raw } ?: AUTO_FREE
+    }
 }
 
 const val BRILLIANT_PROJECT_ID = "brilliant_re"
@@ -352,6 +391,17 @@ fun nextMonthKey(monthKey: String): String {
         String.format(Locale.US, "%04d-%02d", year + 1, 1)
     } else {
         String.format(Locale.US, "%04d-%02d", year, month + 1)
+    }
+}
+
+fun previousMonthKey(monthKey: String): String {
+    val parts = monthKey.split("-")
+    val year = parts.getOrNull(0)?.toIntOrNull() ?: return currentMonthKey()
+    val month = parts.getOrNull(1)?.toIntOrNull() ?: return currentMonthKey()
+    return if (month <= 1) {
+        String.format(Locale.US, "%04d-%02d", year - 1, 12)
+    } else {
+        String.format(Locale.US, "%04d-%02d", year, month - 1)
     }
 }
 

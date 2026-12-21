@@ -58,6 +58,7 @@ fun SettingsScreen(
     onSavePreferences: (displayName: String, approvalRequiredDefault: Boolean) -> Unit,
     onSeedStarters: () -> Unit,
     onSignOut: () -> Unit,
+    automationContent: (@Composable () -> Unit)? = null,
 ) {
     var displayName by remember(profile?.displayName) {
         mutableStateOf(profile?.displayName.orEmpty().ifBlank { "Kabeesh" })
@@ -143,7 +144,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Adds missing default permanent habits, monthly goals, the 7 Brilliant App RE phases, and 5 platform slots without overwriting your existing data.",
+                    text = "Adds missing default permanent habits, monthly goals, and 5 career profile slots without overwriting your existing data.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
@@ -196,6 +197,10 @@ fun SettingsScreen(
                     color = TextSecondary,
                 )
             }
+        }
+
+        if (automationContent != null) {
+            item { automationContent() }
         }
 
         // Sign Out

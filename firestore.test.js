@@ -241,3 +241,60 @@ test("Study milestones, integrations, and immutable chat messages follow rules",
     })
   );
 });
+
+test("Personal memories enforce owner isolation, valid schema, and conflict metadata", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+  const hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+  const memPayload = {
+    userId: ALICE_UID,
+    category: "LEARNING_GOALS",
+    title: "Finish Kotlin Coroutines",
+    content: "Practice StateFlow and structured concurrency.",
+    confidence: "CONFIRMED",
+    source: "USER",
+    tagsCsv: "kotlin,async",
+    pinned: true,
+    contentHash: hash,
+    clientUpdatedAtMs: Date.now() - 5000,
+    deleted: false,
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("personalMemories").doc("mem_1").set(memPayload));
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("personalMemories").doc("mem_1").set(memPayload));
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("personalMemories").get());
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("personalMemories").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("personalMemories").doc("mem_1").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("personalMemories").doc("mem_1").delete());
+
+  // Owner partial update allowed
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("personalMemories").doc("mem_1").update({
+      title: "Finish Kotlin Flow",
+      contentHash: "a3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      clientUpdatedAtMs: Date.now() - 1000,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject ghost field / tampered userId
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("personalMemories").doc("mem_1").update({
+      userId: BOB_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("personalMemories").doc("mem_bad").set({
+      ...memPayload,
+      secretToken: "nope",
+    })
+  );
+});

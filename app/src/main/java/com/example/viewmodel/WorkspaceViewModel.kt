@@ -295,7 +295,11 @@ class WorkspaceViewModel(
         }
     }
 
-    fun sendMessage(rawText: String, agent: AgentId = _selectedAgent.value) {
+    fun sendMessage(
+        rawText: String,
+        agent: AgentId = _selectedAgent.value,
+        personalizedMemoryContext: String = "",
+    ) {
         val text = rawText.trim()
         if (text.isEmpty()) return
         if (_chatStreamState.value is ChatStreamState.Loading || _chatStreamState.value is ChatStreamState.Streaming) {
@@ -313,6 +317,7 @@ class WorkspaceViewModel(
             milestones = milestones,
             integrations = integrations,
             activeMonthKey = activeMonthKey(),
+            personalizedMemoryContext = personalizedMemoryContext,
         )
 
         viewModelScope.launch {
