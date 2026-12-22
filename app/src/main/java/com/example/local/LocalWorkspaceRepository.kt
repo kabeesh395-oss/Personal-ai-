@@ -380,6 +380,13 @@ class LocalWorkspaceRepository(
 
         db.withTransaction {
             val now = System.currentTimeMillis()
+            // Check the persisted cycle under the same write lock as archival.
+            // A second tap or a retried request must never archive the new tasks.
+            val currentMeta = metaDao.getMeta() ?: defaultMeta()
+            if (targetMonthKey == currentMeta.activeMonthKey) return@withTransaction 0
+            require(targetMonthKey > currentMeta.activeMonthKey) {
+                "Cannot roll over to a previous month."
+            }
             val activeMonthlyBefore = taskDao.getActiveTasksByCategory(TaskCategory.MONTHLY.name)
             val archivedCount = taskDao.archiveActiveMonthlyTasks(now)
 
@@ -423,7 +430,6 @@ class LocalWorkspaceRepository(
                 taskDao.upsertAll(newMonthly)
             }
 
-            val currentMeta = metaDao.getMeta() ?: defaultMeta()
             metaDao.upsertMeta(currentMeta.copy(activeMonthKey = targetMonthKey, updatedAtMs = now))
             archivedCount
         }

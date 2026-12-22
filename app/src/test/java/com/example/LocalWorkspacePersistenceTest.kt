@@ -42,6 +42,10 @@ class LocalWorkspacePersistenceTest {
             dbName,
         ).allowMainThreadQueries().build()
         repo = LocalWorkspaceRepository(db)
+        // Use a deterministic cycle even when the system clock is beyond the fixture.
+        runBlocking {
+            db.metaDao().upsertMeta(com.example.local.defaultMeta().copy(activeMonthKey = "2026-12"))
+        }
     }
 
     @After
@@ -235,6 +239,18 @@ class LocalWorkspacePersistenceTest {
 
         repo.updateDisplayName("Kabeesh Dev").getOrThrow()
         assertEquals("Kabeesh Dev", repo.observeProfile().first().displayName)
+    }
+
+    @Test
+    fun rolloverRetryAndStaleRequest_preserveNewTasks() = runBlocking {
+        repo.seedStarterTemplates("2026-12").getOrThrow()
+        assertEquals(5, repo.archiveMonthAndRollOver("2027-01", true).getOrThrow())
+        val before = repo.observeTasks().first().sortedBy { it.id }
+
+        assertEquals(0, repo.archiveMonthAndRollOver("2027-01", true).getOrThrow())
+        assertTrue(repo.archiveMonthAndRollOver("2026-12", false).isFailure)
+        assertEquals("2027-01", repo.observeProfile().first().activeMonthKey)
+        assertEquals(before, repo.observeTasks().first().sortedBy { it.id })
     }
 
     @Test

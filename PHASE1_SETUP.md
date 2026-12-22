@@ -67,3 +67,7 @@ To install/preview in AI Studio Build, use the Streaming Android Emulator previe
 - **No External Platform Mutations**: GitHub, LinkedIn, Unstop, Devpost, and Dev.to integrations are not active in Phase 1 Local-Only mode (no fake connections or OAuth tokens).
 - **No AI Calls in Local-Only Mode**: Phase 1 deliberately hides AI agent chat and actions so no fake AI responses are shown. Real Gemini multi-agent chat exists only in the opt-in Google Cloud Workspace mode.
 - **No Backup Sync in Local-Only Mode**: Data stored in `kabeesh_local.db` stays strictly on the device; uninstalling the app removes local records.
+
+## Monthly rollover checks
+
+The local database transaction checks the saved month before archiving. Repeating the active month returns zero changes. A request for an older month fails before any writes. The Android verification workflow installs `platforms;android-37.0` for the module's API 37 minor 0 setting. Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` to check persistence and build the debug APK. A green result does not establish cloud or device readiness.
