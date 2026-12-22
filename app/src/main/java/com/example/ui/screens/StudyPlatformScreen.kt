@@ -90,7 +90,7 @@ fun StudyPlatformScreen(
     studioContent: (@Composable () -> Unit)? = null,
 ) {
     var activeLesson by remember { mutableStateOf<Pair<StudyCourse, StudyLesson>?>(null) }
-    var selectedTrack by remember { mutableStateOf<CourseTrack?>(null) }
+    var selectedTrack by rememberSaveable { mutableStateOf<CourseTrack?>(null) }
 
     val opened = activeLesson
     if (opened != null) {
@@ -232,7 +232,7 @@ fun StudyPlatformScreen(
             }
         }
 
-        item(key = "search_lab") { SearchPracticeCard() }
+
 
         if (studioContent != null) {
             item { studioContent() }
@@ -303,6 +303,11 @@ fun StudyPlatformScreen(
                     )
                 }
             }
+        }
+
+        item(key = "practice_deck") { PracticeDeck(selectedTrack) }
+        if (selectedTrack == null || selectedTrack == CourseTrack.DSA) {
+            item(key = "search_lab") { SearchPracticeCard() }
         }
 
         // Interactive Course Cards
@@ -535,6 +540,157 @@ private fun SearchPracticeCard() {
                     TextButton(onClick = { hint = !hint }) { Text(if (hint) "Hide hint" else "Hint") }
                     TextButton(onClick = { reset(round) }) { Text("Restart") }
                 }
+            }
+        }
+    }
+}
+
+private data class Experiment(
+    val track: CourseTrack, val title: String, val goal: String,
+    val control: String, val metric: String, val target: Int,
+    val outputs: List<Int>, val clue: String, val explanation: String,
+    val start: Int
+)
+
+private val experiments = listOf(
+    Experiment(CourseTrack.MATHEMATICS, "Line builder",
+        "Set x so that y = 2x + 1 reaches 7.",
+        "x", "y", 7, listOf(1, 3, 5, 7, 9),
+        "Subtract 1 from both sides, then divide by 2.",
+        "2 × 3 + 1 = 7. Each step right raises y by 2.", 0),
+    Experiment(CourseTrack.MATHEMATICS, "Vector alignment",
+        "Choose x so (x, 2) is perpendicular to (1, −2).",
+        "x", "Dot product", 0, listOf(-4, -3, -2, -1, 0),
+        "Perpendicular vectors have a dot product of zero.",
+        "4 × 1 + 2 × (−2) = 0.", 0),
+    Experiment(CourseTrack.PYTHON, "Trace a loop",
+        "Make sum(range(n)) return 6.",
+        "n", "Sum", 6, listOf(0, 0, 1, 3, 6),
+        "range(n) stops just before n.",
+        "range(4) gives 0, 1, 2, 3. Their sum is 6.", 0),
+    Experiment(CourseTrack.PYTHON, "Slice a list",
+        "Keep three items with [8, 5, 2, 9][:k].",
+        "k", "Items kept", 3, listOf(0, 1, 2, 3, 4),
+        "The stop index is excluded.",
+        "[:3] keeps indices 0, 1 and 2, giving [8, 5, 2].", 0),
+    Experiment(CourseTrack.DSA, "Grow a tree",
+        "Build a perfect binary tree with 7 nodes. Count the root as level 1.",
+        "Levels", "Nodes", 7, listOf(0, 1, 3, 7, 15),
+        "Each full level has twice as many nodes as the previous level.",
+        "1 + 2 + 4 = 7 nodes across three levels.", 0),
+    Experiment(CourseTrack.DSA, "Stack operations",
+        "Start with an empty stack. Push n items, then pop once. Leave one item.",
+        "Pushes", "Items left", 1, listOf(0, 1, 2, 3),
+        "A pop removes the most recent item.",
+        "Two pushes and one pop leave the first item.", 1),
+    Experiment(CourseTrack.AI_ML, "Train a neuron",
+        "Tune weight w so the score 3w − 2 equals 4.",
+        "w", "Score", 4, listOf(-2, 1, 4, 7, 10),
+        "Undo the bias by adding 2.",
+        "3 × 2 − 2 = 4. A unit change in weight changes the score by 3.", 0),
+    Experiment(CourseTrack.AI_ML, "Reduce loss",
+        "The true label is 3. Choose a prediction p that minimizes squared error.",
+        "p", "Loss", 0, listOf(9, 4, 1, 0, 1),
+        "Loss is (p − 3)².",
+        "Predicting 3 makes the error zero. Moving either way increases loss.", 0),
+    Experiment(CourseTrack.CRITICAL_THINKING, "Test a claim",
+        "Disprove “every prime number is odd”. Choose a number that is both prime and even.",
+        "Number", "Conditions met", 2, listOf(1, 0, 2, 1, 1),
+        "One counterexample is enough. 1 is not prime.",
+        "2 has exactly two positive divisors and is divisible by 2.", 0),
+    Experiment(CourseTrack.CRITICAL_THINKING, "Count the overlap",
+        "Of 10 people, 6 study Python and 5 study maths. Everyone studies at least one. Find the overlap.",
+        "Both", "Distinct people", 10, listOf(11, 10, 9, 8, 7),
+        "Add the two groups, then subtract the overlap.",
+        "6 + 5 − 1 = 10. The shared person was counted twice.", 0),
+    Experiment(CourseTrack.SYSTEMS_THINKING, "Drain a queue",
+        "A queue starts with 4 jobs. Two arrive this minute. Choose how many to process to leave 3.",
+        "Processed", "Waiting", 3, listOf(6, 5, 4, 3, 2),
+        "Start with 4 + 2 jobs.",
+        "Processing 3 jobs leaves 6 − 3 = 3 waiting.", 0),
+    Experiment(CourseTrack.SYSTEMS_THINKING, "Find the bottleneck",
+        "A line has two stations. The first handles 4 units/min. Set the second to the minimum rate that delivers 4 units/min.",
+        "Rate", "Units/min", 4, listOf(0, 1, 2, 3, 4),
+        "The slower station limits the line.",
+        "At 4 units/min the stations match. A faster second station alone cannot raise output.", 0),
+)
+
+@Composable
+private fun PracticeDeck(track: CourseTrack?) {
+    val deck = remember(track) { experiments.indices.filter { track == null || experiments[it].track == track } }
+    if (deck.isEmpty()) return
+    var solved by rememberSaveable { mutableStateOf(0) }
+    var missed by rememberSaveable { mutableStateOf(0) }
+    var reviewing by rememberSaveable { mutableStateOf(-1) }
+    var position by rememberSaveable(track) { mutableStateOf(0) }
+    val index = deck[position.coerceIn(deck.indices)]
+    val lab = experiments[index]
+    val bit = 1 shl index
+    val done = solved and bit != 0
+    val accent = Color(lab.track.accentHex)
+    var choice by rememberSaveable(index) { mutableStateOf(-1) }
+    var hint by rememberSaveable(index) { mutableStateOf(false) }
+    val selected = if (done) lab.outputs.indexOf(lab.target) else choice
+    val result = lab.outputs.getOrNull(selected)
+    val review = deck.filter { missed and (1 shl it) != 0 }
+    val count = deck.count { solved and (1 shl it) != 0 }
+    fun move(to: Int) {
+        position = to
+        choice = -1
+        hint = false
+    }
+    GlassCard(glowColor = accent, contentPadding = 16.dp) {
+        Column(Modifier.fillMaxWidth().testTag("practice_deck"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("${lab.track.shortLabel}  ·  $count/${deck.size} solved", color = accent)
+            Text(lab.title, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+            Text(lab.goal, color = TextSecondary)
+            Text("${lab.control}  →  ${lab.metric}    ·    Goal ${lab.target}", color = TextPrimary)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                lab.outputs.indices.forEach { i ->
+                    Button(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("experiment_${index}_$i"),
+                        contentPadding = PaddingValues(0.dp),
+                        enabled = !done,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selected == i) accent else accent.copy(alpha = 0.15f),
+                            contentColor = if (selected == i) Color.Black else TextPrimary,
+                            disabledContainerColor = if (selected == i) NeonEmerald else TextMuted.copy(alpha = 0.1f),
+                            disabledContentColor = if (selected == i) Color.Black else TextMuted
+                        ),
+                        onClick = {
+                            choice = i
+                            if (lab.outputs[i] == lab.target) {
+                                solved = solved or bit
+                                if (reviewing == index) {
+                                    missed = missed and bit.inv()
+                                    reviewing = -1
+                                }
+                            } else missed = missed or bit
+                        }
+                    ) { Text((lab.start + i).toString()) }
+                }
+            }
+            if (result != null) {
+                Text("${lab.control} = ${selected + lab.start}  →  ${lab.metric} = $result",
+                    color = if (done) NeonEmerald else NeonAmber)
+                Text(if (done) lab.explanation else "Try again. Your result is ${kotlin.math.abs(result - lab.target)} ${if (result < lab.target) "below" else "above"} the goal.",
+                    color = TextPrimary)
+            }
+            if (!done && hint) Text(lab.clue, color = NeonAmber)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { move((position + deck.size - 1) % deck.size) }) { Text("Back") }
+                if (!done) TextButton(onClick = { hint = !hint }) { Text(if (hint) "Hide hint" else "Hint") }
+                else TextButton(onClick = { solved = solved and bit.inv(); move(position) }) { Text("Retry") }
+                TextButton(onClick = { move((position + 1) % deck.size) }) { Text(if (done) "Next" else "Skip") }
+            }
+            if (review.isNotEmpty()) {
+                TextButton(onClick = {
+                    val retry = review.firstOrNull { it != index } ?: review.first()
+                    val mask = (1 shl retry).inv()
+                    solved = solved and mask
+                    reviewing = retry
+                    move(deck.indexOf(retry))
+                }) { Text("Review mistakes (${review.size})") }
             }
         }
     }
