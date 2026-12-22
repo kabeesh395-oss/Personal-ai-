@@ -71,3 +71,5 @@ To install/preview in AI Studio Build, use the Streaming Android Emulator previe
 ## Monthly rollover checks
 
 The local database transaction checks the saved month before archiving. Repeating the active month returns zero changes. A request for an older month fails before any writes. The Android verification workflow installs `platforms;android-37.0` for the module's API 37 minor 0 setting. Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` to check persistence and build the debug APK. A green result does not establish cloud or device readiness.
+
+Local builds may omit `google-services.json`. Automatic Google login then reports unauthenticated and manual sign-in reports missing configuration. Testing real Google sign-in requires the correct Firebase project and OAuth client for the signing key. No credential fallback is shipped.
