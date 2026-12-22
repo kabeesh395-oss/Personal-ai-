@@ -298,3 +298,24 @@ test("Personal memories enforce owner isolation, valid schema, and conflict meta
     })
   );
 });
+
+test("Practice flags are private, typed and scoped to the current catalog", async () => {
+  const path = "users/" + ALICE_UID + "/practiceV1";
+  const flags = testEnv.authenticatedContext(ALICE_UID).firestore().collection(path);
+  await assertSucceeds(flags.doc("solved_11").set({value: true}));
+  await assertSucceeds(flags.doc("search_2").set({value: true}));
+  await assertSucceeds(flags.doc("review_0").set({value: true}));
+  await assertSucceeds(flags.doc("review_0").set({value: false}));
+  await assertSucceeds(flags.get());
+  await assertFails(flags.doc("solved_11").set({value: false}));
+  await assertFails(flags.doc("search_3").set({value: true}));
+  await assertFails(flags.doc("review_12").set({value: true}));
+  await assertFails(flags.doc("review_1").set({value: "yes"}));
+  await assertFails(flags.doc("review_1").set({value: true, xp: 100}));
+  await assertFails(flags.doc("solved_11").delete());
+  for (const other of [testEnv.authenticatedContext(BOB_UID), testEnv.unauthenticatedContext()]) {
+    const forbidden = other.firestore().collection(path);
+    await assertFails(forbidden.get());
+    await assertFails(forbidden.doc("review_1").set({value: true}));
+  }
+});
