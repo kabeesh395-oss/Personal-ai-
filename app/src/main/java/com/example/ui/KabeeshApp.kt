@@ -514,6 +514,7 @@ private fun WorkspaceShell(
                                 dailyBrief = cloudDailyBrief,
                             )
                             NavSection.STUDY -> StudyPlatformScreen(
+                                practiceUserId = userId,
                                 progressMap = studyProgress,
                                 stats = studyStats,
                                 tutorState = tutorState,

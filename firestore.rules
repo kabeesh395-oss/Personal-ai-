@@ -172,6 +172,15 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(taskId);
       }
 
+      match /practiceV1/{flag} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && flag.matches('((solved|review)_([0-9]|1[01])|search_[0-2])')
+          && incoming().keys().hasOnly(['value'])
+          && incoming().value is bool
+          && (incoming().value == true || flag.matches('review_.*'));
+      }
+
       match /studyMilestones/{milestoneId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(milestoneId);
         allow list: if isOwner(userId) && isValidId(userId);

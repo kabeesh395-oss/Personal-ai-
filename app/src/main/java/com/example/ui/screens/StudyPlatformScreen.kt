@@ -87,8 +87,10 @@ fun StudyPlatformScreen(
     onOpenStudyChat: (String) -> Unit,
     studyPlan: PersonalizedStudyPlan? = null,
     onRecordMistake: (StudyCourse, StudyLesson, LessonStep) -> Unit = { _, _, _ -> },
+    practiceUserId: String? = null,
     studioContent: (@Composable () -> Unit)? = null,
 ) {
+    val progress = rememberPracticeProgress(practiceUserId)
     var activeLesson by remember { mutableStateOf<Pair<StudyCourse, StudyLesson>?>(null) }
     var selectedTrack by rememberSaveable { mutableStateOf<CourseTrack?>(null) }
 
@@ -305,9 +307,9 @@ fun StudyPlatformScreen(
             }
         }
 
-        item(key = "practice_deck") { PracticeDeck(selectedTrack) }
+        item(key = "practice_deck") { PracticeDeck(selectedTrack, progress) }
         if (selectedTrack == null || selectedTrack == CourseTrack.DSA) {
-            item(key = "search_lab") { SearchPracticeCard() }
+            item(key = "search_lab") { SearchPracticeCard(progress) }
         }
 
         // Interactive Course Cards
@@ -443,8 +445,8 @@ private fun CourseCard(
 private val searchValues = listOf(4, 9, 12, 17, 23, 31, 42)
 
 @Composable
-private fun SearchPracticeCard() {
-    var round by rememberSaveable { mutableStateOf(0) }
+private fun SearchPracticeCard(progress: PracticeProgress) {
+    var round by rememberSaveable { mutableStateOf((0..2).firstOrNull { !progress.has("search_$it") } ?: 0) }
     var low by rememberSaveable { mutableStateOf(0) }
     var high by rememberSaveable { mutableStateOf(searchValues.lastIndex) }
     var probes by rememberSaveable { mutableStateOf(0) }
@@ -455,6 +457,9 @@ private fun SearchPracticeCard() {
     val target = if (round == 2) 20 else 31
     val next = if (linear) low else (low + high) / 2
     val done = found || low > high
+    androidx.compose.runtime.LaunchedEffect(round, done) {
+        if (done) progress.save("search_$round")
+    }
     val method = if (linear) "Linear search" else "Binary search"
     fun reset(stage: Int) {
         round = stage
@@ -467,6 +472,7 @@ private fun SearchPracticeCard() {
     }
     GlassCard(glowColor = NeonEmerald, contentPadding = 16.dp) {
         Column(Modifier.fillMaxWidth().testTag("search_lab"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Search rounds completed · ${(0..2).count { progress.has("search_$it") }}/3", color = TextSecondary)
             Text("SEARCH LAB   ·   ${round + 1}/3   ·   Checks $probes", color = NeonEmerald,
                 style = MaterialTheme.typography.labelMedium)
             Text("$method  ·  Find $target", color = TextPrimary,
@@ -616,24 +622,22 @@ private val experiments = listOf(
 )
 
 @Composable
-private fun PracticeDeck(track: CourseTrack?) {
+private fun PracticeDeck(track: CourseTrack?, progress: PracticeProgress) {
     val deck = remember(track) { experiments.indices.filter { track == null || experiments[it].track == track } }
     if (deck.isEmpty()) return
-    var solved by rememberSaveable { mutableStateOf(0) }
-    var missed by rememberSaveable { mutableStateOf(0) }
+    var replay by rememberSaveable { mutableStateOf(-1) }
     var reviewing by rememberSaveable { mutableStateOf(-1) }
-    var position by rememberSaveable(track) { mutableStateOf(0) }
+    var position by rememberSaveable(track) { mutableStateOf(deck.indexOfFirst { !progress.has("solved_$it") }.coerceAtLeast(0)) }
     val index = deck[position.coerceIn(deck.indices)]
     val lab = experiments[index]
-    val bit = 1 shl index
-    val done = solved and bit != 0
+    val done = progress.has("solved_$index") && replay != index
     val accent = Color(lab.track.accentHex)
     var choice by rememberSaveable(index) { mutableStateOf(-1) }
     var hint by rememberSaveable(index) { mutableStateOf(false) }
     val selected = if (done) lab.outputs.indexOf(lab.target) else choice
     val result = lab.outputs.getOrNull(selected)
-    val review = deck.filter { missed and (1 shl it) != 0 }
-    val count = deck.count { solved and (1 shl it) != 0 }
+    val review = deck.filter { progress.has("review_$it") }
+    val count = deck.count { progress.has("solved_$it") }
     fun move(to: Int) {
         position = to
         choice = -1
@@ -642,6 +646,10 @@ private fun PracticeDeck(track: CourseTrack?) {
     GlassCard(glowColor = accent, contentPadding = 16.dp) {
         Column(Modifier.fillMaxWidth().testTag("practice_deck"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("${lab.track.shortLabel}  ·  $count/${deck.size} solved", color = accent)
+            Text(progress.status, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            if (count == deck.size && review.isEmpty()) {
+                Text("All challenges solved · Repeat any experiment to practise.", color = NeonEmerald)
+            }
             Text(lab.title, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
             Text(lab.goal, color = TextSecondary)
             Text("${lab.control}  →  ${lab.metric}    ·    Goal ${lab.target}", color = TextPrimary)
@@ -660,12 +668,13 @@ private fun PracticeDeck(track: CourseTrack?) {
                         onClick = {
                             choice = i
                             if (lab.outputs[i] == lab.target) {
-                                solved = solved or bit
+                                progress.save("solved_$index")
+                                replay = -1
                                 if (reviewing == index) {
-                                    missed = missed and bit.inv()
+                                    progress.save("review_$index", false)
                                     reviewing = -1
                                 }
-                            } else missed = missed or bit
+                            } else progress.save("review_$index")
                         }
                     ) { Text((lab.start + i).toString()) }
                 }
@@ -680,14 +689,13 @@ private fun PracticeDeck(track: CourseTrack?) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { move((position + deck.size - 1) % deck.size) }) { Text("Back") }
                 if (!done) TextButton(onClick = { hint = !hint }) { Text(if (hint) "Hide hint" else "Hint") }
-                else TextButton(onClick = { solved = solved and bit.inv(); move(position) }) { Text("Retry") }
+                else TextButton(onClick = { replay = index; move(position) }) { Text("Retry") }
                 TextButton(onClick = { move((position + 1) % deck.size) }) { Text(if (done) "Next" else "Skip") }
             }
             if (review.isNotEmpty()) {
                 TextButton(onClick = {
                     val retry = review.firstOrNull { it != index } ?: review.first()
-                    val mask = (1 shl retry).inv()
-                    solved = solved and mask
+                    replay = retry
                     reviewing = retry
                     move(deck.indexOf(retry))
                 }) { Text("Review mistakes (${review.size})") }
