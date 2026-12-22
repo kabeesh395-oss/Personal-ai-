@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -228,6 +232,8 @@ fun StudyPlatformScreen(
             }
         }
 
+        item(key = "search_lab") { SearchPracticeCard() }
+
         if (studioContent != null) {
             item { studioContent() }
         }
@@ -423,6 +429,111 @@ private fun CourseCard(
                             modifier = Modifier.size(18.dp),
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+private val searchValues = listOf(4, 9, 12, 17, 23, 31, 42)
+
+@Composable
+private fun SearchPracticeCard() {
+    var round by rememberSaveable { mutableStateOf(0) }
+    var low by rememberSaveable { mutableStateOf(0) }
+    var high by rememberSaveable { mutableStateOf(searchValues.lastIndex) }
+    var probes by rememberSaveable { mutableStateOf(0) }
+    var found by rememberSaveable { mutableStateOf(false) }
+    var feedback by rememberSaveable { mutableStateOf("") }
+    var hint by rememberSaveable { mutableStateOf(false) }
+    val linear = round == 0
+    val target = if (round == 2) 20 else 31
+    val next = if (linear) low else (low + high) / 2
+    val done = found || low > high
+    val method = if (linear) "Linear search" else "Binary search"
+    fun reset(stage: Int) {
+        round = stage
+        low = 0
+        high = searchValues.lastIndex
+        probes = 0
+        found = false
+        feedback = ""
+        hint = false
+    }
+    GlassCard(glowColor = NeonEmerald, contentPadding = 16.dp) {
+        Column(Modifier.fillMaxWidth().testTag("search_lab"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("SEARCH LAB   ·   ${round + 1}/3   ·   Checks $probes", color = NeonEmerald,
+                style = MaterialTheme.typography.labelMedium)
+            Text("$method  ·  Find $target", color = TextPrimary,
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(if (linear) "Tap the first remaining number, one at a time."
+                else "The numbers are sorted. Tap the middle of the remaining range. For a tie, choose the left middle.",
+                color = TextSecondary)
+            for (row in searchValues.indices.chunked(4)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (index in row) {
+                        val value = searchValues[index]
+                        val active = index in low..high && !done
+                        val marked = (found && value == target) || (hint && active && index == next)
+                        Button(
+                            enabled = active,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("probe_$value"),
+                            contentPadding = PaddingValues(0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (marked) NeonEmerald else NeonCyan.copy(alpha = 0.16f),
+                                contentColor = if (marked) Color.Black else TextPrimary,
+                                disabledContainerColor = if (marked) NeonEmerald else TextMuted.copy(alpha = 0.1f),
+                                disabledContentColor = if (marked) Color.Black else TextMuted
+                            ),
+                            onClick = {
+                                if (index != next) {
+                                    feedback = if (linear) "Don't skip a number. Start at the left edge."
+                                        else "Try again. Count the remaining numbers from both ends to find the middle."
+                                } else {
+                                    probes++
+                                    hint = false
+                                    feedback = when {
+                                        value == target -> {
+                                            found = true
+                                            "Found $target at index $index (position ${index + 1})."
+                                        }
+                                        linear -> {
+                                            low = index + 1
+                                            "$value doesn’t match. Move one place right."
+                                        }
+                                        value < target -> {
+                                            low = index + 1
+                                            "$value < $target. Rule out $value and everything to its left."
+                                        }
+                                        else -> {
+                                            high = index - 1
+                                            "$value > $target. Rule out $value and everything to its right."
+                                        }
+                                    }
+                                }
+                            }
+                        ) { Text(value.toString()) }
+                    }
+                    if (row.size < 4) Spacer(Modifier.weight(1f))
+                }
+            }
+            if (feedback.isNotEmpty()) Text(feedback, color = TextPrimary)
+            if (done) {
+                Text(when (round) {
+                    0 -> "Six checks. Can you find the same number faster by using the sorted order?"
+                    1 -> "Two checks instead of six. Each comparison cuts the search range roughly in half."
+                    else -> "No candidates remain. 20 falls between 17 and 23, so it’s missing."
+                }, color = NeonEmerald)
+                Button(onClick = { reset((round + 1) % 3) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(listOf("Try binary search", "Try a missing number", "Practice again")[round])
+                }
+            } else {
+                if (hint) Text(if (linear) "Check index $low next."
+                    else "Middle index = ($low + $high) / 2 = $next, rounded down. Indices start at 0.",
+                    color = NeonAmber)
+                Row {
+                    TextButton(onClick = { hint = !hint }) { Text(if (hint) "Hide hint" else "Hint") }
+                    TextButton(onClick = { reset(round) }) { Text("Restart") }
                 }
             }
         }
