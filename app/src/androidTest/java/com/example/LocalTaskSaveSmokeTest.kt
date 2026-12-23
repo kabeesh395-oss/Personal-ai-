@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -45,7 +46,14 @@ class LocalTaskSaveSmokeTest {
     }
 
     private fun submit(title: String, doubleTap: Boolean) {
+        // A restored snackbar can sit above the FAB after Activity recreation.
+        app.waitUntil(timeoutMillis = 10_000) {
+            app.onAllNodesWithText("Permanent task saved locally.").fetchSemanticsNodes().isEmpty()
+        }
         app.onNodeWithTag("add_task_fab").performClick()
+        app.waitUntil(timeoutMillis = 10_000) {
+            app.onAllNodesWithTag("task_title_input").fetchSemanticsNodes().size == 1
+        }
         app.onNodeWithTag("task_title_input").performTextInput(title)
         if (doubleTap) {
             app.onNodeWithTag("save_task_button").performTouchInput { doubleClick() }

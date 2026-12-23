@@ -239,28 +239,44 @@ class LocalWorkspaceRepository(
         val cleanTitle = title.trim().take(160)
         require(cleanTitle.isNotEmpty()) { "Task title cannot be empty." }
         val now = System.currentTimeMillis()
-        taskDao.upsertTask(
-            LocalTaskEntity(
-                id = UUID.randomUUID().toString(),
-                title = cleanTitle,
-                description = description?.trim()?.take(1000)?.takeIf { it.isNotEmpty() },
-                category = category.name,
-                recurrence = if (category == TaskCategory.MONTHLY) TaskRecurrence.NONE.name else recurrence.name,
-                customDays = customDays?.trim()?.take(80)?.takeIf { it.isNotEmpty() },
-                priority = priority.name,
-                completed = false,
-                paused = false,
-                archived = false,
-                monthKey = if (category == TaskCategory.MONTHLY) monthKey.take(7) else "",
-                deadline = deadline?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
-                streakCount = 0L,
-                bestStreak = 0L,
-                lastCompletedDate = null,
-                assignedAgent = assignedAgent.name,
-                createdAtMs = now,
-                updatedAtMs = now,
-            )
+        val task = LocalTaskEntity(
+            id = UUID.randomUUID().toString(),
+            title = cleanTitle,
+            description = description?.trim()?.take(1000)?.takeIf { it.isNotEmpty() },
+            category = category.name,
+            recurrence = if (category == TaskCategory.MONTHLY) TaskRecurrence.NONE.name else recurrence.name,
+            customDays = customDays?.trim()?.take(80)?.takeIf { it.isNotEmpty() },
+            priority = priority.name,
+            completed = false,
+            paused = false,
+            archived = false,
+            monthKey = if (category == TaskCategory.MONTHLY) monthKey.take(7) else "",
+            deadline = deadline?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
+            streakCount = 0L,
+            bestStreak = 0L,
+            lastCompletedDate = null,
+            assignedAgent = assignedAgent.name,
+            createdAtMs = now,
+            updatedAtMs = now,
         )
+        // Treat a repeat of the same unfinished task as a retry without collapsing
+        // different task details or preventing users from recreating completed tasks.
+        db.withTransaction {
+            if (!taskDao.hasMatchingUnfinishedTask(
+                    title = task.title,
+                    description = task.description,
+                    category = task.category,
+                    recurrence = task.recurrence,
+                    customDays = task.customDays,
+                    priority = task.priority,
+                    monthKey = task.monthKey,
+                    deadline = task.deadline,
+                    assignedAgent = task.assignedAgent,
+                )
+            ) {
+                taskDao.upsertTask(task)
+            }
+        }
     }
 
     suspend fun updateTask(
