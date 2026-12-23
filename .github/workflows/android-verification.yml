@@ -37,7 +37,7 @@ jobs:
           packages: 'platform-tools'
 
       - name: Install Android platform 37
-        run: sdkmanager "platforms;android-37.0"
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Prepare debug signing key when not committed
         shell: bash
@@ -62,3 +62,25 @@ jobs:
 
       - name: Assemble debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Verify APK signature and summarize test results
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          suites = [ET.parse(p).getroot() for p in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
+          def total(key):
+              return sum(int(s.get(key, "0")) for s in suites)
+
+          passed = total("tests") - total("failures") - total("errors") - total("skipped")
+          if passed < 1 or total("failures") or total("errors"):
+              raise SystemExit("Expected passing Android unit test results")
+          print("### Android verification")
+          print(f"{passed} passed · {total('skipped')} skipped · Debug APK signature verified")
+          PY
+          echo "SHA-256 \`$(sha256sum "$apk" | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
