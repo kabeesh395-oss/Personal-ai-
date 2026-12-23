@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -67,6 +69,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,11 +94,14 @@ import com.example.data.AgentWorkspaceContext
 import com.example.data.AiModelProfile
 import com.example.data.DailyAssistantEngine
 import com.example.data.MemoryContextRetriever
+import com.example.data.MilestoneStatus
 import com.example.data.NavSection
+import com.example.data.StudyMilestone
 import com.example.data.TaskPriority
 import com.example.data.TaskRecurrence
 import com.example.data.WorkspaceRepository
 import com.example.data.signOutUser
+import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.NeonBadge
 import com.example.ui.components.WorkspaceBackdrop
@@ -121,6 +128,7 @@ import com.example.ui.screens.MemoryScreen
 import com.example.ui.screens.ResearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudyPlatformScreen
+import com.example.ui.screens.StudyScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.VoiceAndMultimodalToolbar
 import com.example.voice.VoiceAssistantManager
@@ -523,27 +531,36 @@ private fun WorkspaceShell(
                                 savedOpportunities = opportunities,
                                 dailyBrief = cloudDailyBrief,
                             )
-                            NavSection.STUDY -> StudyPlatformScreen(
-                                progressMap = studyProgress,
-                                stats = studyStats,
-                                tutorState = tutorState,
-                                onAskTutor = hubVm::askLessonTutor,
-                                onClearTutor = hubVm::clearTutorState,
-                                onStepProgressed = hubVm::recordStepProgress,
-                                onCompleteLesson = hubVm::completeLesson,
-                                onUpdateDailyGoal = hubVm::updateDailyStudyGoal,
-                                onOpenStudyChat = { prompt -> askAgent(AgentId.STUDY, prompt) },
-                                studyPlan = cloudStudyPlan,
-                                onRecordMistake = memoryVm::recordStudyMistake,
-                                studioContent = {
-                                    AiStudyStudioCard(
-                                        studyPlan = cloudStudyPlan,
-                                        quizState = quizState,
-                                        onGenerateQuiz = phase78Vm::generatePersonalizedQuiz,
-                                        onClearQuiz = phase78Vm::clearQuiz,
-                                    )
-                                },
-                            )
+                            NavSection.STUDY -> CloudStudySection(
+                                state = milestonesState,
+                                isSeeding = isSeeding,
+                                onSeedStarters = viewModel::seedStarterTemplates,
+                                onUpdateMilestone = viewModel::updateMilestone,
+                                onAskStudyAgent = { prompt -> askAgent(AgentId.STUDY, prompt) },
+                            ) { milestoneEntry ->
+                                StudyPlatformScreen(
+                                    progressMap = studyProgress,
+                                    stats = studyStats,
+                                    tutorState = tutorState,
+                                    onAskTutor = hubVm::askLessonTutor,
+                                    onClearTutor = hubVm::clearTutorState,
+                                    onStepProgressed = hubVm::recordStepProgress,
+                                    onCompleteLesson = hubVm::completeLesson,
+                                    onUpdateDailyGoal = hubVm::updateDailyStudyGoal,
+                                    onOpenStudyChat = { prompt -> askAgent(AgentId.STUDY, prompt) },
+                                    studyPlan = cloudStudyPlan,
+                                    onRecordMistake = memoryVm::recordStudyMistake,
+                                    studioContent = {
+                                        milestoneEntry()
+                                        AiStudyStudioCard(
+                                            studyPlan = cloudStudyPlan,
+                                            quizState = quizState,
+                                            onGenerateQuiz = phase78Vm::generatePersonalizedQuiz,
+                                            onClearQuiz = phase78Vm::clearQuiz,
+                                        )
+                                    },
+                                )
+                            }
                             NavSection.AGENTS -> AgentsScreen(
                                 messages = messages,
                                 onLaunchAgentChat = askAgent,
@@ -1031,6 +1048,65 @@ private fun SidebarBrandHeader(activeMonthKey: String) {
                 style = MaterialTheme.typography.labelSmall,
                 color = NeonCyan,
             )
+        }
+    }
+}
+
+@Composable
+internal fun CloudStudySection(
+    state: DataUiState<List<StudyMilestone>>,
+    isSeeding: Boolean,
+    onSeedStarters: () -> Unit,
+    onUpdateMilestone: (StudyMilestone, MilestoneStatus, String, List<String>) -> Unit,
+    onAskStudyAgent: (String) -> Unit,
+    lessons: @Composable (milestoneEntry: @Composable () -> Unit) -> Unit,
+) {
+    var showMilestones by rememberSaveable { mutableStateOf(false) }
+    val screens = rememberSaveableStateHolder()
+    BackHandler(enabled = showMilestones) { showMilestones = false }
+
+    if (!showMilestones) {
+        screens.SaveableStateProvider("lessons") {
+            lessons {
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showMilestones = true },
+                ) {
+                    Icon(Icons.Rounded.Checklist, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Milestones")
+                }
+            }
+        }
+        return
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TextButton(onClick = { showMilestones = false }) { Text("Back to lessons") }
+        when (state) {
+            DataUiState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            is DataUiState.Error -> Text(
+                text = "Could not load milestones. ${state.message}",
+                color = NeonRose,
+                modifier = Modifier.padding(16.dp),
+            )
+            is DataUiState.Success -> if (state.data.isEmpty()) {
+                EmptyStateCard(
+                    title = "Set up study milestones",
+                    message = "Add the seven study phases, missing starter tasks and integration placeholders to your workspace.",
+                    actionLabel = if (isSeeding) "Setting up…" else "Add workspace starters",
+                    onAction = { if (!isSeeding) onSeedStarters() },
+                    icon = Icons.Rounded.School,
+                )
+            } else {
+                StudyScreen(
+                    milestones = state.data,
+                    isSeeding = isSeeding,
+                    onUpdateMilestone = onUpdateMilestone,
+                    onAskStudyAgent = onAskStudyAgent,
+                    onSeedStarters = onSeedStarters,
+                )
+            }
         }
     }
 }
