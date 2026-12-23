@@ -257,6 +257,31 @@ interface LocalTaskDao {
     @Query("SELECT id FROM local_tasks")
     suspend fun getAllIds(): List<String>
 
+    @Query(
+        """
+        SELECT EXISTS(
+          SELECT 1 FROM local_tasks
+          WHERE completed = 0 AND archived = 0
+            AND title = :title AND description IS :description
+            AND category = :category AND recurrence = :recurrence
+            AND customDays IS :customDays AND priority = :priority
+            AND monthKey = :monthKey AND deadline IS :deadline
+            AND assignedAgent = :assignedAgent
+        )
+        """
+    )
+    suspend fun hasMatchingUnfinishedTask(
+        title: String,
+        description: String?,
+        category: String,
+        recurrence: String,
+        customDays: String?,
+        priority: String,
+        monthKey: String,
+        deadline: String?,
+        assignedAgent: String,
+    ): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTask(task: LocalTaskEntity)
 

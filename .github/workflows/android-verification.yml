@@ -1,0 +1,157 @@
+name: Android verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - main
+      - "fix/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-verification-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Unit tests and debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify downloadable build has no cloud configuration
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          firebase_config="$(find . -path ./.git -prune -o -name google-services.json -print -quit)"
+          if [[ -n "$firebase_config" || -e .env || -e app/.env ]]; then
+            echo "Refusing to publish a debug APK from a configured checkout."
+            exit 1
+          fi
+          if grep -Eq '^[[:space:]]*[^#[:space:]]' .env.example; then
+            echo "Refusing to publish a debug APK with non-comment build defaults."
+            exit 1
+          fi
+
+      - name: Set up JDK 21 for Robolectric API 36
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platform-tools'
+
+      - name: Install Android platform 37
+        run: sdkmanager "platforms;android-37.0"
+
+      - name: Prepare debug signing key when not committed
+        shell: bash
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit and Robolectric tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Verify and checksum the debug APK
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        working-directory: app/build/outputs/apk/debug
+        run: |
+          set -euo pipefail
+          apksigner="$(find -L "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          "$apksigner" verify --print-certs app-debug.apk
+          sha256sum app-debug.apk | tee SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Upload offline debug APK
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: personal-ai-offline-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload JVM regression report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-task-room-regression
+          path: app/build/test-results/testDebugUnitTest/TEST-com.example.LocalTaskDuplicateSaveTest.xml
+          if-no-files-found: ignore
+
+  offline-task-smoke:
+    name: Offline task save on Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platform-tools'
+      - name: Install Android compile platform
+        run: sdkmanager "platforms;android-37.0"
+      - name: Prepare debug signing key when not committed
+        shell: bash
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable Linux KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run device smoke with synthetic data
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.LocalTaskSaveSmokeTest
+      - name: Upload Android smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-task-save-smoke
+          path: app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore

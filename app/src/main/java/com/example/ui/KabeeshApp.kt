@@ -134,9 +134,8 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.DataUiState
 import com.example.viewmodel.WorkspaceViewModel
-import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 private fun navIcon(section: NavSection): ImageVector = when (section) {
@@ -163,18 +162,29 @@ private val COMPACT_BAR_SECTIONS = listOf(
 
 @Composable
 fun KabeeshApp() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val auth = remember(context.applicationContext) {
+        // Public builds can omit google-services.json. Only cloud sign-in needs Firebase.
+        FirebaseApp.getApps(context.applicationContext)
+            .firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+            ?.let { FirebaseAuth.getInstance(it) }
+    }
+    var currentUser by remember(auth) { mutableStateOf(auth?.currentUser) }
     var showCloudAuth by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-            if (auth.currentUser != null) {
-                showCloudAuth = false
+    DisposableEffect(auth) {
+        if (auth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { service ->
+                currentUser = service.currentUser
+                if (service.currentUser != null) {
+                    showCloudAuth = false
+                }
             }
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     when {
@@ -191,7 +201,7 @@ fun KabeeshApp() {
         showCloudAuth -> {
             AuthScreen(
                 onAuthSuccess = {
-                    currentUser = Firebase.auth.currentUser
+                    currentUser = auth?.currentUser
                     showCloudAuth = false
                 },
                 onBackToLocal = { showCloudAuth = false },

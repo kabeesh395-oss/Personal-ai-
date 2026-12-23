@@ -1,5 +1,7 @@
 package com.example.local
 
+import androidx.room.withTransaction
+
 import com.example.data.AgentId
 import com.example.data.BRILLIANT_PROJECT_ID
 import com.example.data.ChatMessage
@@ -237,28 +239,44 @@ class LocalWorkspaceRepository(
         val cleanTitle = title.trim().take(160)
         require(cleanTitle.isNotEmpty()) { "Task title cannot be empty." }
         val now = System.currentTimeMillis()
-        taskDao.upsertTask(
-            LocalTaskEntity(
-                id = UUID.randomUUID().toString(),
-                title = cleanTitle,
-                description = description?.trim()?.take(1000)?.takeIf { it.isNotEmpty() },
-                category = category.name,
-                recurrence = if (category == TaskCategory.MONTHLY) TaskRecurrence.NONE.name else recurrence.name,
-                customDays = customDays?.trim()?.take(80)?.takeIf { it.isNotEmpty() },
-                priority = priority.name,
-                completed = false,
-                paused = false,
-                archived = false,
-                monthKey = if (category == TaskCategory.MONTHLY) monthKey.take(7) else "",
-                deadline = deadline?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
-                streakCount = 0L,
-                bestStreak = 0L,
-                lastCompletedDate = null,
-                assignedAgent = assignedAgent.name,
-                createdAtMs = now,
-                updatedAtMs = now,
-            )
+        val task = LocalTaskEntity(
+            id = UUID.randomUUID().toString(),
+            title = cleanTitle,
+            description = description?.trim()?.take(1000)?.takeIf { it.isNotEmpty() },
+            category = category.name,
+            recurrence = if (category == TaskCategory.MONTHLY) TaskRecurrence.NONE.name else recurrence.name,
+            customDays = customDays?.trim()?.take(80)?.takeIf { it.isNotEmpty() },
+            priority = priority.name,
+            completed = false,
+            paused = false,
+            archived = false,
+            monthKey = if (category == TaskCategory.MONTHLY) monthKey.take(7) else "",
+            deadline = deadline?.trim()?.take(20)?.takeIf { it.isNotEmpty() },
+            streakCount = 0L,
+            bestStreak = 0L,
+            lastCompletedDate = null,
+            assignedAgent = assignedAgent.name,
+            createdAtMs = now,
+            updatedAtMs = now,
         )
+        // Treat a repeat of the same unfinished task as a retry without collapsing
+        // different task details or preventing users from recreating completed tasks.
+        db.withTransaction {
+            if (!taskDao.hasMatchingUnfinishedTask(
+                    title = task.title,
+                    description = task.description,
+                    category = task.category,
+                    recurrence = task.recurrence,
+                    customDays = task.customDays,
+                    priority = task.priority,
+                    monthKey = task.monthKey,
+                    deadline = task.deadline,
+                    assignedAgent = task.assignedAgent,
+                )
+            ) {
+                taskDao.upsertTask(task)
+            }
+        }
     }
 
     suspend fun updateTask(
@@ -372,55 +390,65 @@ class LocalWorkspaceRepository(
         targetMonthKey: String,
         createStarterTasks: Boolean,
     ): Result<Int> = runCatching {
-        require(Regex("^[0-9]{4}-[0-9]{2}$").matches(targetMonthKey)) {
-            "Month cycle must use YYYY-MM format."
-        }
-        val now = System.currentTimeMillis()
-        val activeMonthlyBefore = taskDao.getActiveTasksByCategory(TaskCategory.MONTHLY.name)
-        val archivedCount = taskDao.archiveActiveMonthlyTasks(now)
-        activeMonthlyBefore.forEach { t ->
-            db.taskHistoryDao().insert(
-                LocalTaskHistoryEntity(
-                    id = UUID.randomUUID().toString(),
-                    taskId = t.id,
-                    taskTitle = t.title,
-                    category = t.category,
-                    action = "ARCHIVED",
-                    dateKey = currentDateKey(),
-                    createdAtMs = now,
-                )
-            )
+        require(Regex("^[0-9]{4}-(0[1-9]|1[0-2])$").matches(targetMonthKey)) {
+            "Month cycle must use a valid YYYY-MM format."
         }
 
-        if (createStarterTasks) {
-            val newMonthly = StarterTemplates.monthlyTasks.map { seed ->
-                LocalTaskEntity(
-                    id = "${seed.id}_${targetMonthKey.replace("-", "_")}_${UUID.randomUUID().toString().take(6)}",
-                    title = seed.title,
-                    description = seed.description,
-                    category = TaskCategory.MONTHLY.name,
-                    recurrence = TaskRecurrence.NONE.name,
-                    customDays = null,
-                    priority = seed.priority.name,
-                    completed = false,
-                    paused = false,
-                    archived = false,
-                    monthKey = targetMonthKey,
-                    deadline = null,
-                    streakCount = 0L,
-                    bestStreak = 0L,
-                    lastCompletedDate = null,
-                    assignedAgent = seed.agent.name,
-                    createdAtMs = now,
-                    updatedAtMs = now,
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            // Check the persisted cycle under the same write lock as archival.
+            // A second tap or a retried request must never archive the new tasks.
+            val currentMeta = metaDao.getMeta() ?: defaultMeta()
+            if (targetMonthKey == currentMeta.activeMonthKey) return@withTransaction 0
+            require(targetMonthKey > currentMeta.activeMonthKey) {
+                "Cannot roll over to a previous month."
+            }
+            val activeMonthlyBefore = taskDao.getActiveTasksByCategory(TaskCategory.MONTHLY.name)
+            val archivedCount = taskDao.archiveActiveMonthlyTasks(now)
+
+            activeMonthlyBefore.forEach { task ->
+                db.taskHistoryDao().insert(
+                    LocalTaskHistoryEntity(
+                        id = UUID.randomUUID().toString(),
+                        taskId = task.id,
+                        taskTitle = task.title,
+                        category = task.category,
+                        action = "ARCHIVED",
+                        dateKey = currentDateKey(),
+                        createdAtMs = now,
+                    )
                 )
             }
-            taskDao.upsertAll(newMonthly)
-        }
 
-        val currentMeta = metaDao.getMeta() ?: defaultMeta()
-        metaDao.upsertMeta(currentMeta.copy(activeMonthKey = targetMonthKey, updatedAtMs = now))
-        archivedCount
+            if (createStarterTasks) {
+                val newMonthly = StarterTemplates.monthlyTasks.map { seed ->
+                    LocalTaskEntity(
+                        id = "${seed.id}_${targetMonthKey.replace("-", "_")}_${UUID.randomUUID().toString().take(6)}",
+                        title = seed.title,
+                        description = seed.description,
+                        category = TaskCategory.MONTHLY.name,
+                        recurrence = TaskRecurrence.NONE.name,
+                        customDays = null,
+                        priority = seed.priority.name,
+                        completed = false,
+                        paused = false,
+                        archived = false,
+                        monthKey = targetMonthKey,
+                        deadline = null,
+                        streakCount = 0L,
+                        bestStreak = 0L,
+                        lastCompletedDate = null,
+                        assignedAgent = seed.agent.name,
+                        createdAtMs = now,
+                        updatedAtMs = now,
+                    )
+                }
+                taskDao.upsertAll(newMonthly)
+            }
+
+            metaDao.upsertMeta(currentMeta.copy(activeMonthKey = targetMonthKey, updatedAtMs = now))
+            archivedCount
+        }
     }
 
     // ── Legacy Milestone Support (Preserved for Existing Tests) ─────────────
