@@ -29,8 +29,9 @@ class LocalTaskDuplicateSaveTest {
         fun openDb() = Room.databaseBuilder(context, KabeeshLocalDatabase::class.java, dbName).build()
 
         try {
-            openDb().use { db ->
-                val repo = LocalWorkspaceRepository(db)
+            val originalDb = openDb()
+            try {
+                val repo = LocalWorkspaceRepository(originalDb)
                 coroutineScope {
                     val first = async { save(repo, "  Review synthetic notes  ") }
                     val same = async { save(repo, "Review synthetic notes") }
@@ -38,14 +39,19 @@ class LocalTaskDuplicateSaveTest {
                     same.await()
                 }
                 assertEquals("Repeated saves must produce exactly one row", 1, repo.observeTasks().first().size)
+            } finally {
+                originalDb.close()
             }
-            openDb().use { db ->
-                val repo = LocalWorkspaceRepository(db)
+            val reopenedDb = openDb()
+            try {
+                val repo = LocalWorkspaceRepository(reopenedDb)
                 save(repo, "Review synthetic notes")
                 assertEquals("The same input after restart must not add another row", 1, repo.observeTasks().first().size)
                 save(repo, "Review synthetic notes", description = "Different notes for a separate task")
                 save(repo, "Review synthetic notes", monthKey = "2027-02")
                 assertEquals("Different notes or month must remain separate", 3, repo.observeTasks().first().size)
+            } finally {
+                reopenedDb.close()
             }
         } finally {
             context.deleteDatabase(dbName)
