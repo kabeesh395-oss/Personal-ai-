@@ -4,6 +4,8 @@ const {
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const { serverTimestamp } = require("firebase/firestore");
 const fs = require("node:fs");
 
 let testEnv;
@@ -62,22 +64,46 @@ test("Unauthenticated user cannot read or write any workspace path", async () =>
   );
 });
 
+function profile(activeMonthKey) {
+  return {
+    userId: ALICE_UID,
+    displayName: "Kabeesh",
+    email: "kabeesh@example.com",
+    activeMonthKey,
+    approvalRequiredDefault: true,
+    starterSeeded: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+const invalidMonths = ["2026-00", "2026-13", "2026-99", "2026-1", "2026/01", "20x6-01", "2026-01 ", 202601, null];
+
+test("Profile creation rejects invalid months and accepts December", async () => {
+  const ref = testEnv.authenticatedContext(ALICE_UID).firestore().collection("users").doc(ALICE_UID);
+  for (const key of invalidMonths) {
+    await assertFails(ref.set(profile(key)));
+  }
+  await assertSucceeds(ref.set(profile("2026-12")));
+});
+
+test("Profile rollover rejects invalid keys and accepts every month from 01 to 12", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ref = db.collection("users").doc(ALICE_UID);
+  await assertSucceeds(ref.set(profile("2026-12")));
+  const rollover = activeMonthKey => db.batch().update(ref, { activeMonthKey, updatedAt: serverTimestamp() }).commit();
+  for (const key of invalidMonths) {
+    await assertFails(rollover(key));
+  }
+  assert.equal((await ref.get()).get("activeMonthKey"), "2026-12");
+  for (let month = 1; month <= 12; month++) {
+    await assertSucceeds(rollover(`2027-${String(month).padStart(2, "0")}`));
+  }
+});
+
 test("Owner can create/update profile and cannot list users or tamper immutable fields", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 5000);
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set({
-      userId: ALICE_UID,
-      displayName: "Kabeesh",
-      email: "kabeesh@example.com",
-      activeMonthKey: "2026-12",
-      approvalRequiredDefault: true,
-      starterSeeded: false,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(profile("2026-12")));
 
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
   await assertFails(aliceDb.collection("users").get());
@@ -190,25 +216,116 @@ test("Owner can CRUD permanent & monthly tasks, cross-user denied, @DocumentId r
   );
 });
 
-test("Study milestones, integrations, and immutable chat messages follow rules", async () => {
+function milestones(db) {
+  return db.collection("users").doc(ALICE_UID).collection("studyMilestones");
+}
+
+function milestoneSeed() {
+  return {
+    userId: ALICE_UID,
+    projectId: "brilliant_re",
+    phaseNumber: 1,
+    title: "Phase 1: Research",
+    summary: "Analyze publicly observable UX",
+    status: "NOT_STARTED",
+    notes: "",
+    deliverables: ["Define target audience", "Map user journeys"],
+    completedDeliverables: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+test("Owner can seed, sync and reload study progress in phase order", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ref = milestones(db).doc("brilliant_p1");
+  const seed = milestoneSeed();
+  const batch = db.batch();
+  batch.set(ref, seed);
+  batch.set(milestones(db).doc("brilliant_p2"), { ...seed, phaseNumber: 2, title: "Phase 2: UI/UX Analysis" });
+  await assertSucceeds(batch.commit());
+  await assertSucceeds(ref.update({
+    status: "IN_PROGRESS",
+    notes: "Started",
+    completedDeliverables: seed.deliverables.slice(0, 1),
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(ref.update({
+    status: "COMPLETED",
+    notes: "Finished",
+    completedDeliverables: seed.deliverables,
+    updatedAt: serverTimestamp(),
+  }));
+
+  const secondDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const result = await assertSucceeds(milestones(secondDb).orderBy("phaseNumber").get());
+  assert.deepEqual(result.docs.map(doc => doc.id), ["brilliant_p1", "brilliant_p2"]);
+  const saved = result.docs[0].data();
+  assert.equal(saved.status, "COMPLETED");
+  assert.equal(saved.notes, "Finished");
+  assert.deepEqual(saved.completedDeliverables, seed.deliverables);
+});
+
+test("Other users and anonymous clients cannot read or change study milestones", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(milestones(db).doc("brilliant_p1").set(milestoneSeed()));
+  for (const context of [testEnv.authenticatedContext(BOB_UID), testEnv.unauthenticatedContext()]) {
+    const collection = milestones(context.firestore());
+    const ref = collection.doc("brilliant_p1");
+    await assertFails(collection.orderBy("phaseNumber").get());
+    await assertFails(ref.get());
+    await assertFails(collection.doc("new_phase").set(milestoneSeed()));
+    await assertFails(ref.update({ status: "COMPLETED" }));
+    await assertFails(ref.delete());
+  }
+});
+
+test("Study sync rejects changed identity, invalid progress and extra fields", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ref = milestones(db).doc("brilliant_p1");
+  await assertFails(ref.set({ ...milestoneSeed(), userId: BOB_UID }));
+  await assertFails(ref.set({ ...milestoneSeed(), id: ref.id }));
+  await assertSucceeds(ref.set(milestoneSeed()));
+  for (const change of [
+    { userId: BOB_UID }, { projectId: "other" }, { phaseNumber: 2 }, { createdAt: new Date(0) },
+    { status: "INVALID" }, { notes: "x".repeat(4001) }, { completedDeliverables: Array(21).fill("x") },
+    { completedDeliverables: [42] }, { id: ref.id }, { updatedAt: new Date(Date.now() + 60000) },
+  ]) {
+    await assertFails(ref.update(change));
+  }
+});
+
+for (const field of ["deliverables", "completedDeliverables"]) {
+  test(`${field} accepts 0 to 20 strings and rejects non-strings on create and update`, async () => {
+    const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+    const ref = milestones(db).doc("brilliant_p1");
+    const items = Array.from({ length: 20 }, (_, i) => `Item ${i + 1}`);
+    const invalidLists = [
+      ["First", 42],
+      [...items.slice(0, 19), null],
+      [...items, "Too many"],
+      "not a list",
+    ];
+    for (const value of invalidLists) {
+      await assertFails(ref.set({ ...milestoneSeed(), [field]: value }));
+    }
+    await assertSucceeds(ref.set({ ...milestoneSeed(), deliverables: items, completedDeliverables: items }));
+    for (const value of invalidLists) {
+      await assertFails(ref.update({ [field]: value }));
+    }
+    for (let index = 0; index < items.length; index++) {
+      const mixed = items.slice();
+      mixed[index] = false;
+      await assertFails(ref.update({ [field]: mixed }));
+    }
+    assert.deepEqual((await ref.get()).get(field), items);
+    await assertSucceeds(ref.update({ [field]: [] }));
+  });
+}
+
+test("Integrations and immutable chat messages follow rules", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 5000);
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("studyMilestones").doc("brilliant_p1").set({
-      userId: ALICE_UID,
-      projectId: "brilliant_re",
-      phaseNumber: 1,
-      title: "Phase 1: Research",
-      summary: "Analyze publicly observable UX",
-      status: "IN_PROGRESS",
-      notes: "Initial observations",
-      deliverables: ["Define target audience"],
-      completedDeliverables: [],
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
 
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("integrations").doc("github").set({
