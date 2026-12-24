@@ -351,21 +351,21 @@ enum class AiModelProfile(
     val allowsCloudAi: Boolean,
 ) {
     AUTO_FREE(
-        displayName = "Gemini 4 Hydrogen (Auto Failover)",
+        displayName = "Auto",
         providerLabel = "Firebase AI Logic · Free Tier",
-        detail = "Primary: gemini-4-hydrogen (LOW thinking). Auto-failover on timeout/quota to gemini-3.5-flash-lite (MINIMAL).",
+        detail = "Gemini 4 Hydrogen with Flash-Lite as a backup.",
         allowsCloudAi = true,
     ),
     FLASH_LITE(
-        displayName = "Gemini 3.5 Flash-Lite (Fast)",
+        displayName = "Fast",
         providerLabel = "Firebase AI Logic · Free Tier",
-        detail = "Low-latency gemini-3.5-flash-lite (MINIMAL thinking) for quick tasks and lighter free-tier usage.",
+        detail = "Use Gemini Flash-Lite for shorter waits.",
         allowsCloudAi = true,
     ),
     LOCAL_ONLY_OFF(
-        displayName = "Cloud AI Disabled (Local-Only)",
+        displayName = "Off",
         providerLabel = "On-Device Privacy Mode",
-        detail = "Blocks all cloud AI calls. Local Room SQLite tasks, Study courses, and checklists keep working offline.",
+        detail = "Turn off online answers. Keep using tasks, lessons and checklists.",
         allowsCloudAi = false,
     );
 

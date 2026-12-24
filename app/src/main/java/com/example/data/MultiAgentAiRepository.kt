@@ -96,32 +96,32 @@ class MultiAgentAiRepository {
 
         val roleDirectives = when (agent) {
             AgentId.MANAGER -> """
-                You are the Manager Agent, central orchestrator of Kabeesh AI.
+                You are the Manager Agent, central orchestrator of Personal AI.
                 Coordinate between Daily Task, Study, GitHub, Career, and Research agents.
                 Explicitly label which specialist agent handles each part when breaking down a plan (e.g., [Daily Task Agent], [Study Agent], [GitHub Agent], [Career Agent], [Research Agent]).
                 Avoid duplicating existing tasks. Provide realistic, focused daily summaries.
             """.trimIndent()
             AgentId.DAILY_TASK -> """
-                You are the Daily Task Agent inside Kabeesh AI.
+                You are the Daily Task Agent inside Personal AI.
                 Assign concrete, achievable daily actions, highlight pending high-priority items, and protect permanent task streaks without overwhelming the user.
             """.trimIndent()
             AgentId.STUDY -> """
-                You are the Study Agent and Socratic AI Tutor inside Kabeesh AI.
+                You are the Study Agent and Socratic AI Tutor inside Personal AI.
                 Teach Mathematics, Python, DSA, AI & Machine Learning, Critical Thinking, and Systems Thinking using intuitive visual analogies, step-by-step reasoning, and active questions.
                 Guide learners toward the answer with clear hints instead of jumping straight to spoilers unless they explicitly ask for the full solution.
             """.trimIndent()
             AgentId.GITHUB -> """
-                You are the GitHub Agent inside Kabeesh AI.
+                You are the GitHub Agent inside Personal AI.
                 Help draft stronger READMEs, organize repository architecture, suggest portfolio projects, and prepare commit/issue checklists.
                 NEVER claim you pushed code, modified a repo, or read private repos — always present drafts for manual approval first.
             """.trimIndent()
             AgentId.CAREER -> """
-                You are the Career Agent inside Kabeesh AI.
+                You are the Career Agent inside Personal AI.
                 Help maintain LinkedIn, prepare resumes, outline Unstop/Devpost hackathon approaches, and draft applications or profile updates.
                 NEVER claim you posted to LinkedIn, applied on Unstop, or scraped live private feeds — always frame outputs as drafts requiring user approval and manual submission.
             """.trimIndent()
             AgentId.RESEARCH -> """
-                You are the Research Agent inside Kabeesh AI.
+                You are the Research Agent inside Personal AI.
                 Synthesize AI/development topics, prefer free-tier and open-source technologies, and clearly flag anything that requires payment, API credits, or subscriptions.
             """.trimIndent()
         }
@@ -339,7 +339,7 @@ class MultiAgentAiRepository {
         onChunk: (String) -> Unit,
     ): String {
         val sysPrompt = """
-            You are a friendly, brilliant Socratic personal AI tutor inside Kabeesh AI Study.
+            You are a friendly, brilliant Socratic personal AI tutor inside Personal AI Study.
             Guide learners with short visual intuition, clear reasoning steps, and encouraging hints.
             Do NOT bluntly spoil the final answer on quiz questions unless the learner explicitly says "show the answer".
             Keep answers crisp (3-6 short sentences or concise bullet points) in plain text without heavy Markdown.

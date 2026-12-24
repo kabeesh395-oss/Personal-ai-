@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Checkbox
@@ -40,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.AgentId
 import com.example.data.MilestoneStatus
 import com.example.data.StudyMilestone
 import com.example.ui.components.EmptyStateCard
@@ -48,7 +46,6 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientProgressBar
 import com.example.ui.components.NeonBadge
 import com.example.ui.components.NeonButton
-import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonBlue
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonEmerald
@@ -90,7 +87,7 @@ fun StudyScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    NeonBadge(text = "SPECIAL STUDY PROJECT", color = NeonPurple)
+                    NeonBadge(text = "Checklist", color = NeonPurple)
                     NeonBadge(
                         text = "$completedCount / ${sorted.size} PHASES",
                         color = if (sorted.isNotEmpty() && completedCount == sorted.size) NeonEmerald else NeonCyan,
@@ -98,13 +95,13 @@ fun StudyScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Brilliant App – Reverse Engineering Project",
+                    text = "Your study project",
                     style = MaterialTheme.typography.headlineMedium,
                     color = TextPrimary,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Study publicly observable UI/UX and interactive learning flows to design and build your own original learning application.",
+                    text = "Tick off each deliverable and save the phase to sync your progress.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
@@ -135,29 +132,9 @@ fun StudyScreen(
                         text = "Ask Study Agent",
                         icon = Icons.Rounded.AutoAwesome,
                         onClick = {
-                            onAskStudyAgent("Continue my Brilliant App – Reverse Engineering Project and recommend my next concrete clean-room step.")
+                            onAskStudyAgent("Look at my study milestones and suggest my next step.")
                         },
                         modifier = Modifier.fillMaxWidth().testTag("ask_study_agent_button"),
-                    )
-                }
-            }
-        }
-
-        // Clean-room compliance notice
-        item {
-            GlassCard(glowColor = NeonAmber, contentPadding = 12.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.Policy,
-                        contentDescription = null,
-                        tint = NeonAmber,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Original-only policy: Do not copy proprietary source code, protected content, or bypass security mechanisms.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
                     )
                 }
             }
@@ -166,9 +143,9 @@ fun StudyScreen(
         if (sorted.isEmpty()) {
             item {
                 EmptyStateCard(
-                    title = "7 project phases ready to initialize",
+                    title = "Start your study plan",
                     message = "Load Phases 1 through 7 (Research, UI/UX Analysis, Feature Documentation, Architecture, Development, Testing, GitHub Publishing).",
-                    actionLabel = if (isSeeding) "Setting up…" else "Initialize 7 Phases",
+                    actionLabel = if (isSeeding) "Setting up…" else "Add seven phases",
                     onAction = { if (!isSeeding) onSeedStarters() },
                     icon = Icons.Rounded.School,
                 )

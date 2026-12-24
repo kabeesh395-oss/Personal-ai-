@@ -1,8 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_kabeesh_logo_1797754835319"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#A99BFF" android:pathData="M54,24 C60,24 64,35 64,44 C73,44 84,48 84,54 C84,60 73,64 64,64 C64,73 60,84 54,84 C48,84 44,73 44,64 C35,64 24,60 24,54 C24,48 35,44 44,44 C44,35 48,24 54,24 Z"/>
+    <path android:fillColor="#FAF8ED" android:pathData="M54,37 Q56,52 71,54 Q56,56 54,71 Q52,56 37,54 Q52,52 54,37 Z"/>
+</vector>

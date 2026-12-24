@@ -360,9 +360,9 @@ class WorkspaceViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI generation failed", e)
+                Log.w(TAG, "AI generation failed (${e.javaClass.simpleName})")
                 _chatStreamState.value = ChatStreamState.Error(
-                    e.localizedMessage ?: "AI request failed. Check connection and App Check status."
+                    com.example.data.chatFailureMessage(e)
                 )
             }
         }

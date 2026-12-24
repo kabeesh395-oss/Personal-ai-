@@ -62,7 +62,7 @@ class CloudStudySectionTest {
         )
         state.value = DataUiState.Success(listOf(phase))
         openMilestones()
-        compose.onNodeWithTag("study_screen").performScrollToIndex(2)
+        compose.onNodeWithTag("study_screen").performScrollToIndex(1)
         compose.onNodeWithText("Save Phase").assertIsNotEnabled()
         compose.onNodeWithText("Review findings").performClick()
         compose.onNodeWithText("Save Phase").assertIsEnabled().performClick()
@@ -72,7 +72,7 @@ class CloudStudySectionTest {
         }
         compose.onNodeWithText("Back to lessons").performClick()
         compose.onNodeWithText("Milestones").performClick()
-        compose.onNodeWithTag("study_screen").performScrollToIndex(2)
+        compose.onNodeWithTag("study_screen").performScrollToIndex(1)
         compose.onNodeWithText("2/2 deliverables").assertIsDisplayed()
         compose.onNodeWithText("Save Phase").assertIsNotEnabled()
     }

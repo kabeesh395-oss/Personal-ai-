@@ -396,7 +396,7 @@ class LocalWorkspaceViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "AI Tutor failed", e)
                 _tutorState.value = TutorStreamState.Error(
-                    e.localizedMessage ?: "AI Tutor unavailable. Check network and Firebase App Check."
+                    com.example.data.chatFailureMessage(e)
                 )
             }
         }
@@ -631,9 +631,9 @@ class LocalWorkspaceViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Chat AI failed", e)
+                Log.w(TAG, "Chat AI failed (${e.javaClass.simpleName})")
                 _chatStreamState.value = ChatStreamState.Error(
-                    e.localizedMessage ?: "AI request failed. Check network connection and App Check."
+                    com.example.data.chatFailureMessage(e)
                 )
             }
         }

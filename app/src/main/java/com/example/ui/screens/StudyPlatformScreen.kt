@@ -132,29 +132,10 @@ fun StudyPlatformScreen(
         // Daily Goal, XP & Streak Hero Card
         item {
             GlassCard(glowColor = NeonCyan, contentPadding = 18.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NeonBadge(text = "INTERACTIVE STUDY LAB", color = NeonCyan)
-                    NeonBadge(
-                        text = "$completedTotal / ${allLessons.size} MASTERED",
-                        color = if (completedTotal == allLessons.size) NeonEmerald else NeonPurple,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Learn by Solving",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TextPrimary,
-                )
-                Text(
-                    text = "Visual labs, step-by-step exercises, hints, and an AI Socratic tutor across 6 core tracks.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                )
-                Spacer(Modifier.height(14.dp))
+                Text("Your progress", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+                Spacer(Modifier.height(4.dp))
+                Text("$completedTotal of ${allLessons.size} lessons complete", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,7 +223,7 @@ fun StudyPlatformScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        NeonBadge(text = "RECOMMENDED NEXT", color = recColor)
+                        NeonBadge(text = "Next lesson", color = recColor)
                         Text(
                             text = "${recommendation.lesson.estimatedMinutes} min",
                             style = MaterialTheme.typography.labelSmall,
@@ -259,7 +240,7 @@ fun StudyPlatformScreen(
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         NeonButton(
-                            text = "Start Lesson",
+                            text = "Start lesson",
                             icon = Icons.Rounded.PlayArrow,
                             onClick = { activeLesson = recommendation.course to recommendation.lesson },
                             modifier = Modifier.weight(1f).testTag("start_recommended_lesson_button"),
