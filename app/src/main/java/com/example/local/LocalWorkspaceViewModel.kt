@@ -526,37 +526,37 @@ class LocalWorkspaceViewModel(
 
         viewModelScope.launch {
             _chatStreamState.value = ChatStreamState.Loading(agent)
-            val personalizedBlock = if (memoryRepo != null && profile.value.memoryEnabled) {
-                val perm = memoryRepo.getPermissionForAgent(agent)
-                val allMems = memoryRepo.getAllMemories()
-                val mistakes = memoryRepo.getUnresolvedMistakes()
-                val repos = monitoredReposSnapshot.value
-                MemoryContextRetriever.retrieve(
-                    agent = agent,
-                    query = text,
-                    memoryEnabled = true,
-                    permission = perm,
-                    allMemories = allMems,
-                    allChatMessages = chatMessages.value,
-                    allTasks = tasks.value,
-                    unresolvedMistakes = mistakes,
-                    monitoredRepos = repos,
-                ).formattedPromptBlock
-            } else {
-                ""
-            }
-            val ctx = baseCtx.copy(personalizedMemoryContext = personalizedBlock)
-            repository.saveChatMessage(
-                agentId = agent,
-                role = MessageRole.USER,
-                content = text,
-                requiresApproval = false,
-                approvalNote = null,
-                threadId = threadId,
-                attachmentLabel = attachmentLabel,
-            )
-
             try {
+                val personalizedBlock = if (memoryRepo != null && profile.value.memoryEnabled) {
+                    val perm = memoryRepo.getPermissionForAgent(agent)
+                    val allMems = memoryRepo.getAllMemories()
+                    val mistakes = memoryRepo.getUnresolvedMistakes()
+                    val repos = monitoredReposSnapshot.value
+                    MemoryContextRetriever.retrieve(
+                        agent = agent,
+                        query = text,
+                        memoryEnabled = true,
+                        permission = perm,
+                        allMemories = allMems,
+                        allChatMessages = chatMessages.value,
+                        allTasks = tasks.value,
+                        unresolvedMistakes = mistakes,
+                        monitoredRepos = repos,
+                    ).formattedPromptBlock
+                } else {
+                    ""
+                }
+                val ctx = baseCtx.copy(personalizedMemoryContext = personalizedBlock)
+                repository.saveChatMessage(
+                    agentId = agent,
+                    role = MessageRole.USER,
+                    content = text,
+                    requiresApproval = false,
+                    approvalNote = null,
+                    threadId = threadId,
+                    attachmentLabel = attachmentLabel,
+                )
+
                 if (agent == AgentId.MANAGER && useOrchestratorForManager) {
                     val report = orchestrator.executeOrchestration(
                         userRequest = effectivePrompt,

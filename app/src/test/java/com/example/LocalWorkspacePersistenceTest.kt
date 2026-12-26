@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AgentId
@@ -10,6 +11,15 @@ import com.example.data.TaskPriority
 import com.example.data.TaskRecurrence
 import com.example.local.KabeeshLocalDatabase
 import com.example.local.LocalWorkspaceRepository
+import com.example.local.LocalWorkspaceViewModel
+import com.example.local.Phase6MemoryRepository
+import com.example.viewmodel.ChatStreamState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -52,6 +62,32 @@ class LocalWorkspacePersistenceTest {
     fun tearDown() {
         db.close()
         context.deleteDatabase(dbName)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun failedMemoryPreparationExitsLoadingAndAllowsEditingAgain() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        // Force the real memory DAO's first write to fail, without reaching any AI provider.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_memory_preflight BEFORE INSERT ON local_agent_memory_permissions " +
+                "BEGIN SELECT RAISE(ABORT, 'forced memory preflight failure'); END"
+        )
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        val vm = LocalWorkspaceViewModel(repo, memoryRepo = Phase6MemoryRepository(db))
+        try {
+            vm.sendMessage("Synthetic question")
+            val failure = withTimeout(10_000) {
+                vm.chatStreamState.first { it is ChatStreamState.Error }
+            }
+            assertTrue(failure is ChatStreamState.Error)
+            assertTrue(repo.observeChatMessages().first().isEmpty())
+            vm.clearChatError()
+            assertEquals(ChatStreamState.Idle, vm.chatStreamState.value)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
