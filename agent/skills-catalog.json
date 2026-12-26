@@ -1,0 +1,96 @@
+{
+  "name": "Kabeesh Personal Intelligence",
+  "review_policy": "Review current skill instructions, scripts, license, permissions, and required credentials before importing or attaching. Imports must not execute source scripts.",
+  "sources": [
+    {
+      "name": "Paperclip",
+      "url": "https://github.com/paperclipai/paperclip",
+      "kind": "self-hosted agent control plane",
+      "install": "Use as the agent manager; it is not an individual skill."
+    },
+    {
+      "name": "Addy Osmani",
+      "url": "https://github.com/addyosmani",
+      "kind": "profile / collection",
+      "install": "Not one installable skill. Identify a specific repository or project first."
+    },
+    {
+      "name": "REA tools",
+      "url": "https://rea.tools",
+      "kind": "unresolved website/reference",
+      "install": "No exact GitHub skill repository was supplied. Confirm the intended source before importing."
+    },
+    {
+      "name": "Ponytail",
+      "url": "https://github.com/DietrichGebert/ponytail",
+      "kind": "skill candidate",
+      "install": "Review current repository contents and scripts before importing."
+    },
+    {
+      "name": "Taste Skill",
+      "url": "https://github.com/Leonxlnx/taste-skill",
+      "kind": "design skill",
+      "install": "Import for frontend/product UI tasks only."
+    },
+    {
+      "name": "Impeccable",
+      "url": "https://github.com/pbakaus/impeccable",
+      "kind": "design skills and optional CLI",
+      "install": "Import skill instructions first. CLI installation is a separate action."
+    },
+    {
+      "name": "Archify",
+      "url": "https://github.com/tt-a1i/archify",
+      "kind": "architecture skill",
+      "install": "Review scripts and dependencies before importing."
+    },
+    {
+      "name": "HyperFrames",
+      "url": "https://github.com/heygen-com/hyperframes",
+      "kind": "video application/framework",
+      "install": "Not a general agent skill; use only for video tasks."
+    },
+    {
+      "name": "Open Design",
+      "url": "https://github.com/nexu-io/open-design",
+      "kind": "design application",
+      "install": "Separate local-first design workspace; do not install as a skill."
+    },
+    {
+      "name": "Career Ops",
+      "url": "https://github.com/career-ops-hq/career-ops",
+      "kind": "job-search agent application",
+      "install": "Separate app with integrations and privacy implications; review before running."
+    },
+    {
+      "name": "Humanizer",
+      "url": "https://github.com/blader/humanizer",
+      "kind": "writing skill",
+      "install": "Use only for editing, and respect disclosure rules."
+    },
+    {
+      "name": "Last 30 Days",
+      "url": "https://github.com/mvanhorn/last30days-skill",
+      "kind": "research skill",
+      "install": "Review data sources and optional API-key requirements."
+    },
+    {
+      "name": "React Native",
+      "url": "https://github.com/react/react-native",
+      "kind": "mobile framework",
+      "install": "Framework documentation/reference, not an agent skill."
+    },
+    {
+      "name": "UI UX Pro Max",
+      "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "kind": "design skill",
+      "install": "Import only for UI/UX tasks."
+    },
+    {
+      "name": "Reverse API Engineer",
+      "url": "https://github.com/kalil0321/reverse-api-engineer",
+      "kind": "reverse-engineering skill",
+      "install": "Use only for services Kabeesh owns or is authorized to test; inspect scripts first."
+    }
+  ]
+}
