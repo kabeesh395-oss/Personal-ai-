@@ -98,7 +98,7 @@ class MultiAgentOrchestrator(
             systemInstruction = content {
                 text(
                     """
-                    You are the routing planner for Kabeesh AI's Manager Agent.
+                    You are the routing planner for Personal AI's Manager Agent.
                     Decide whether the user's request should be answered:
                     - DIRECT (simple question, greeting, single focus)
                     - DELEGATE (multi-domain request benefiting from 2-4 specialist agents)

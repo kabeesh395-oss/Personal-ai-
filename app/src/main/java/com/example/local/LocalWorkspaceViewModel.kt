@@ -175,7 +175,7 @@ class LocalWorkspaceViewModel(
     }
 
     fun clearChatError() {
-        if (_chatStreamState.value is ChatStreamState.Error) {
+        if (_chatStreamState.value is ChatStreamState.Error || _chatStreamState.value is ChatStreamState.UnsavedReply) {
             _chatStreamState.value = ChatStreamState.Idle
         }
     }
@@ -396,7 +396,7 @@ class LocalWorkspaceViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "AI Tutor failed", e)
                 _tutorState.value = TutorStreamState.Error(
-                    e.localizedMessage ?: "AI Tutor unavailable. Check network and Firebase App Check."
+                    com.example.data.chatFailureMessage(e)
                 )
             }
         }
@@ -502,12 +502,14 @@ class LocalWorkspaceViewModel(
     ) {
         val text = rawText.trim()
         if (text.isEmpty()) return
-        if (_chatStreamState.value is ChatStreamState.Loading || _chatStreamState.value is ChatStreamState.Streaming) {
+        val streamState = _chatStreamState.value
+        if (streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming ||
+            streamState is ChatStreamState.UnsavedReply) {
             return
         }
         val modelProfile = AiModelProfile.fromRaw(profile.value.preferredAiModel)
         if (!modelProfile.allowsCloudAi) {
-            _chatStreamState.value = ChatStreamState.Error("Cloud AI is disabled in Settings (Local-Only Privacy Mode).")
+            _chatStreamState.value = ChatStreamState.Error("Cloud AI is disabled in Settings (Local-Only Privacy Mode).", text)
             return
         }
 
@@ -526,37 +528,40 @@ class LocalWorkspaceViewModel(
 
         viewModelScope.launch {
             _chatStreamState.value = ChatStreamState.Loading(agent)
-            val personalizedBlock = if (memoryRepo != null && profile.value.memoryEnabled) {
-                val perm = memoryRepo.getPermissionForAgent(agent)
-                val allMems = memoryRepo.getAllMemories()
-                val mistakes = memoryRepo.getUnresolvedMistakes()
-                val repos = monitoredReposSnapshot.value
-                MemoryContextRetriever.retrieve(
-                    agent = agent,
-                    query = text,
-                    memoryEnabled = true,
-                    permission = perm,
-                    allMemories = allMems,
-                    allChatMessages = chatMessages.value,
-                    allTasks = tasks.value,
-                    unresolvedMistakes = mistakes,
-                    monitoredRepos = repos,
-                ).formattedPromptBlock
-            } else {
-                ""
-            }
-            val ctx = baseCtx.copy(personalizedMemoryContext = personalizedBlock)
-            repository.saveChatMessage(
-                agentId = agent,
-                role = MessageRole.USER,
-                content = text,
-                requiresApproval = false,
-                approvalNote = null,
-                threadId = threadId,
-                attachmentLabel = attachmentLabel,
-            )
-
             try {
+                val personalizedBlock = if (memoryRepo != null && profile.value.memoryEnabled) {
+                    val perm = memoryRepo.getPermissionForAgent(agent)
+                    val allMems = memoryRepo.getAllMemories()
+                    val mistakes = memoryRepo.getUnresolvedMistakes()
+                    val repos = monitoredReposSnapshot.value
+                    MemoryContextRetriever.retrieve(
+                        agent = agent,
+                        query = text,
+                        memoryEnabled = true,
+                        permission = perm,
+                        allMemories = allMems,
+                        allChatMessages = chatMessages.value,
+                        allTasks = tasks.value,
+                        unresolvedMistakes = mistakes,
+                        monitoredRepos = repos,
+                    ).formattedPromptBlock
+                } else {
+                    ""
+                }
+                val ctx = baseCtx.copy(personalizedMemoryContext = personalizedBlock)
+                repository.saveChatMessage(
+                    agentId = agent,
+                    role = MessageRole.USER,
+                    content = text,
+                    requiresApproval = false,
+                    approvalNote = null,
+                    threadId = threadId,
+                    attachmentLabel = attachmentLabel,
+                ).onFailure { error ->
+                    reportFailedChatSave(error, retryText = text)
+                    return@launch
+                }
+
                 if (agent == AgentId.MANAGER && useOrchestratorForManager) {
                     val report = orchestrator.executeOrchestration(
                         userRequest = effectivePrompt,
@@ -602,7 +607,10 @@ class LocalWorkspaceViewModel(
                         requiresApproval = report.requiresApproval,
                         approvalNote = report.approvalNote,
                         threadId = threadId,
-                    )
+                    ).onFailure { error ->
+                        reportFailedChatSave(error, agent, report.finalReply)
+                        return@launch
+                    }
                 } else {
                     val fullReply = aiRepository.streamAgentReplyWithProfile(
                         agent = agent,
@@ -622,20 +630,33 @@ class LocalWorkspaceViewModel(
                         requiresApproval = approvalNote != null,
                         approvalNote = approvalNote,
                         threadId = threadId,
-                    )
+                    ).onFailure { error ->
+                        reportFailedChatSave(error, agent, fullReply)
+                        return@launch
+                    }
                 }
                 _chatStreamState.value = ChatStreamState.Idle
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Chat AI timed out", e)
-                _chatStreamState.value = ChatStreamState.Error("AI response timed out. Please try again.")
+                _chatStreamState.value = ChatStreamState.Error("AI response timed out. Please try again.", text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Chat AI failed", e)
+                Log.w(TAG, "Chat AI failed (${e.javaClass.simpleName})")
                 _chatStreamState.value = ChatStreamState.Error(
-                    e.localizedMessage ?: "AI request failed. Check network connection and App Check."
+                    com.example.data.chatFailureMessage(e), text
                 )
             }
+        }
+    }
+
+    private fun reportFailedChatSave(error: Throwable, agent: AgentId = _selectedAgent.value, unsavedReply: String? = null, retryText: String? = null) {
+        if (error is CancellationException) throw error
+        Log.w(TAG, "Local chat save failed (${error.javaClass.simpleName})")
+        _chatStreamState.value = if (unsavedReply == null) {
+            ChatStreamState.Error("Your question could not be saved. No AI request was sent. Edit it and try again.", retryText)
+        } else {
+            ChatStreamState.UnsavedReply(agent, unsavedReply)
         }
     }
 

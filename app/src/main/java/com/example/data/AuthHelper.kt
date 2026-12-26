@@ -109,7 +109,7 @@ fun onGoogleSignInClicked(
         return
     }
     if (!defaultFirebaseReady()) {
-        onAuthError("Google Sign-In is unavailable because Firebase is not configured.")
+        onAuthError("This offline build does not include Google sign-in. Install the Google-enabled Personal AI update.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()

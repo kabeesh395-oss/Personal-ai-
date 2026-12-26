@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.data.chatUnavailableReason
+import com.example.data.cloudConfigured
+import com.example.ui.components.PersonalMark
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
@@ -68,12 +74,10 @@ import com.example.ui.components.ChatMarkdownView
 import com.example.ui.components.GlassCard
 import com.example.ui.components.NeonBadge
 import com.example.ui.components.agentColor
-import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.GlassSurfaceHigh
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
-import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonRose
 import com.example.ui.theme.OnNeonDark
 import com.example.ui.theme.TextMuted
@@ -82,11 +86,9 @@ import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.ChatStreamState
 
 private val QUICK_PROMPTS = listOf(
-    AgentId.MANAGER to "Coordinate my tasks, study plan, and GitHub priorities for today.",
-    AgentId.DAILY_TASK to "Give me today's prioritized tasks.",
-    AgentId.STUDY to "Quiz me on binary search complexity with hints.",
-    AgentId.CAREER to "Help me prepare an Unstop hackathon pitch checklist.",
-    AgentId.GITHUB to "Review my GitHub repo polish checklist.",
+    AgentId.MANAGER to "Help me plan the next hour",
+    AgentId.STUDY to "Explain binary search with an example",
+    AgentId.CAREER to "Practice an interview question with me",
 )
 
 @Composable
@@ -109,20 +111,26 @@ fun ChatScreen(
     onDeleteThread: (String) -> Unit = {},
     onSendMessageWithAttachment: ((text: String, agent: AgentId, attachmentLabel: String?, attachmentPreview: String?) -> Unit)? = null,
     memoryEnabled: Boolean = true,
-    modelBadgeLabel: String = "Auto Free",
+    allowsOnline: Boolean = true,
+    configured: Boolean = cloudConfigured(),
+    onOpenSettings: () -> Unit = {},
     phase8PanelContent: (@Composable (currentPrompt: String, onSetPrompt: (String) -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    var inputText by remember { mutableStateOf("") }
+    val unavailable = chatUnavailableReason(configured, allowsOnline)
+    var inputText by rememberSaveable(activeThreadId) { mutableStateOf("") }
+    var lastQuestion by remember(activeThreadId) { mutableStateOf("") }
+    var toolsOpen by rememberSaveable { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showNewThreadDialog by remember { mutableStateOf(false) }
     var renamingThread by remember { mutableStateOf<LocalChatThreadEntity?>(null) }
     var taskDraftText by remember { mutableStateOf<Pair<String, AgentId>?>(null) }
-    var attachedLabel by remember { mutableStateOf<String?>(null) }
-    var attachedContent by remember { mutableStateOf<String?>(null) }
+    var attachedLabel by remember(activeThreadId) { mutableStateOf<String?>(null) }
+    var attachedContent by remember(activeThreadId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
-    val isBusy = streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming
+    val isBusy = streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming ||
+        streamState is ChatStreamState.UnsavedReply
 
     // Zero-permission Android Storage Access Framework document picker
     val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -134,7 +142,7 @@ fun ChatScreen(
             val mime = context.contentResolver.getType(uri).orEmpty()
             val preview = if (mime.startsWith("text/") || mime == "application/json" || fileName.endsWith(".md") || fileName.endsWith(".kt") || fileName.endsWith(".py")) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(4000) }
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader -> CharArray(4000).let { buffer -> String(buffer, 0, reader.read(buffer).coerceAtLeast(0)) } }
                 }.getOrNull()
             } else {
                 "Binary file ($fileName) attached. Raw content is not automatically parsed; describe what you want help with."
@@ -148,15 +156,20 @@ fun ChatScreen(
         if (threads.isEmpty()) messages else messages.filter { it.threadId == activeThreadId }
     }
 
-    LaunchedEffect(pendingPrompt) {
+    LaunchedEffect(pendingPrompt, isBusy) {
         if (!pendingPrompt.isNullOrBlank() && !isBusy) {
-            onSendMessage(pendingPrompt, selectedAgent)
+            if (unavailable == null) {
+                lastQuestion = pendingPrompt
+                onSendMessage(pendingPrompt, selectedAgent)
+            } else {
+                inputText = pendingPrompt
+            }
             onConsumePendingPrompt()
         }
     }
 
     LaunchedEffect(threadMessages.size, streamState) {
-        val total = threadMessages.size + if (streamState is ChatStreamState.Streaming || streamState is ChatStreamState.Loading) 1 else 0
+        val total = threadMessages.size + if (streamState is ChatStreamState.Idle) 0 else 1
         if (total > 0) {
             listState.animateScrollToItem(total - 1)
         }
@@ -165,7 +178,7 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .testTag("chat_screen"),
+            .imePadding().testTag("chat_screen"),
     ) {
         // Multi-Thread Conversation Bar (when threads are wired)
         if (threads.isNotEmpty()) {
@@ -210,7 +223,7 @@ fun ChatScreen(
                         )
                     }
                 }
-                NeonBadge(text = if (memoryEnabled) "MEM ON" else "MEM OFF", color = if (memoryEnabled) NeonEmerald else TextMuted)
+                if (!memoryEnabled) Text("Memory off", style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
         }
 
@@ -218,8 +231,7 @@ fun ChatScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(GlassSurface.copy(alpha = 0.72f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LazyRow(
@@ -254,35 +266,27 @@ fun ChatScreen(
         ) {
             if (threadMessages.isEmpty() && streamState is ChatStreamState.Idle) {
                 item {
-                    GlassCard(glowColor = agentColor(selectedAgent), contentPadding = 18.dp) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AgentAvatar(agent = selectedAgent, size = 44.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(selectedAgent.displayName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                Text("Model: $modelBadgeLabel · Markdown & code ready", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                            }
-                        }
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PersonalMark(Modifier.size(70.dp))
+                        Spacer(Modifier.height(16.dp))
+                        Text("What’s on your mind?", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
+                        Spacer(Modifier.height(20.dp))
+                        if (unavailable == null) {
                             QUICK_PROMPTS.forEach { (agent, prompt) ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(GlassSurfaceHigh)
-                                        .border(1.dp, agentColor(agent).copy(0.35f), RoundedCornerShape(12.dp))
-                                        .clickable(enabled = !isBusy) {
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                        .background(GlassSurface).clickable {
                                             onSelectAgent(agent)
-                                            onSendMessage(prompt, agent)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            inputText = prompt
+                                        }.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(prompt, style = MaterialTheme.typography.bodySmall, color = TextPrimary, modifier = Modifier.weight(1f))
-                                        NeonBadge(text = agent.displayName.replace(" Agent", ""), color = agentColor(agent))
-                                    }
+                                    AgentAvatar(agent, size = 24.dp)
+                                    Text(prompt, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                                 }
+                                Spacer(Modifier.height(8.dp))
                             }
                         }
                     }
@@ -305,7 +309,7 @@ fun ChatScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = agentColor(streamState.agent), strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text("${streamState.agent.displayName} is coordinating…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("${streamState.agent.displayName} is thinking…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                 }
@@ -324,12 +328,35 @@ fun ChatScreen(
                 }
             }
 
+            if (streamState is ChatStreamState.UnsavedReply) {
+                item(key = "unsaved_reply") {
+                    GlassCard(glowColor = NeonRose, contentPadding = 12.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Reply not saved to cloud history. Copy it before dismissing.",
+                                color = NeonRose, style = MaterialTheme.typography.bodySmall)
+                            SelectionContainer {
+                                ChatMarkdownView(raw = streamState.text, accent = agentColor(streamState.agent))
+                            }
+                            TextButton(onClick = onClearError) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+
             if (streamState is ChatStreamState.Error) {
                 item(key = "stream_error") {
                     GlassCard(glowColor = NeonRose, contentPadding = 12.dp) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(streamState.message, style = MaterialTheme.typography.bodySmall, color = NeonRose, modifier = Modifier.weight(1f))
-                            TextButton(onClick = onClearError) { Text("Dismiss", color = TextPrimary) }
+                            Column {
+                                val retryQuestion = streamState.retryText ?: lastQuestion
+                                if (retryQuestion.isNotEmpty() && inputText.isBlank()) {
+                                    TextButton(onClick = { inputText = retryQuestion; onClearError() }) {
+                                        Text("Edit question")
+                                    }
+                                }
+                                TextButton(onClick = onClearError) { Text("Dismiss", color = TextPrimary) }
+                            }
                         }
                     }
                 }
@@ -357,7 +384,13 @@ fun ChatScreen(
             }
         }
 
-        if (phase8PanelContent != null) {
+        if (unavailable != null) {
+            Row(Modifier.fillMaxWidth().background(GlassSurface).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(unavailable, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                if (configured) TextButton(onClick = onOpenSettings) { Text("Settings") }
+            }
+        }
+        if (toolsOpen && unavailable == null && phase8PanelContent != null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -371,21 +404,30 @@ fun ChatScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(GlassSurface.copy(alpha = 0.88f))
-                .border(1.dp, GlassBorder.copy(alpha = 0.5f))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(GlassSurface)
+                .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = { docPicker.launch(arrayOf("text/*", "application/json", "application/pdf")) },
-                enabled = !isBusy,
-            ) {
-                Icon(Icons.Rounded.AttachFile, contentDescription = "Attach file", tint = NeonCyan)
+            if (phase8PanelContent != null && unavailable == null) {
+                IconButton(onClick = { toolsOpen = !toolsOpen }) {
+                    Icon(if (toolsOpen) Icons.Rounded.Close else Icons.Rounded.Add, contentDescription = if (toolsOpen) "Close tools" else "Voice, files and plans", tint = NeonCyan)
+                }
+            }
+            if (onSendMessageWithAttachment != null && (toolsOpen || phase8PanelContent == null) && unavailable == null) {
+                IconButton(onClick = { docPicker.launch(arrayOf("text/*", "application/json")) }, enabled = !isBusy) {
+                    Icon(Icons.Rounded.AttachFile, contentDescription = "Attach text", tint = NeonCyan)
+                }
             }
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text("Ask ${selectedAgent.displayName}…", maxLines = 1) },
+                placeholder = { Text("Ask anything…", maxLines = 1) },
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                    focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
                 maxLines = 4,
                 modifier = Modifier
                     .weight(1f)
@@ -397,9 +439,11 @@ fun ChatScreen(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (inputText.isNotBlank() && !isBusy) NeonCyan else GlassSurfaceHigh)
-                    .clickable(enabled = inputText.isNotBlank() && !isBusy) {
-                        val toSend = inputText
+                    .background(if (inputText.isNotBlank() && !isBusy && unavailable == null) NeonCyan else GlassSurfaceHigh)
+                    .clickable(enabled = inputText.isNotBlank() && !isBusy && unavailable == null) {
+                        val toSend = inputText.trim()
+                        lastQuestion = toSend
+                        toolsOpen = false
                         val attLabel = attachedLabel
                         val attPrev = attachedContent
                         inputText = ""
@@ -417,7 +461,7 @@ fun ChatScreen(
                 Icon(
                     Icons.AutoMirrored.Rounded.Send,
                     contentDescription = "Send message",
-                    tint = if (inputText.isNotBlank() && !isBusy) OnNeonDark else TextSecondary,
+                    tint = if (inputText.isNotBlank() && !isBusy && unavailable == null) OnNeonDark else TextSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -532,23 +576,13 @@ private fun ChatBubble(
                     )
                 )
                 .background(if (isUser) NeonCyan.copy(alpha = 0.16f) else GlassSurface.copy(alpha = 0.9f))
-                .border(
-                    width = 1.dp,
-                    color = if (isUser) NeonCyan.copy(alpha = 0.55f) else accent.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = if (isUser) 18.dp else 6.dp,
-                        bottomEnd = if (isUser) 6.dp else 18.dp,
-                    ),
-                )
-                .padding(12.dp),
+                .padding(14.dp),
         ) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!isUser) AgentAvatar(agent = message.agentEnum, size = 22.dp)
                     Text(
-                        text = if (isUser) "You → ${message.agentEnum.displayName.replace(" Agent", "")}" else message.agentEnum.displayName,
+                        text = if (isUser) "You" else message.agentEnum.displayName.removeSuffix(" Agent"),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isUser) NeonCyan else accent,
                         fontWeight = FontWeight.SemiBold,

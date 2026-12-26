@@ -32,7 +32,7 @@ object OfficialIntegrationsCatalog {
             platform = PlatformId.LINKEDIN,
             currentStatus = "Manual draft & share only",
             officialAuthMethod = "Official LinkedIn OAuth 2.0 (`w_member_social` / `openid`)",
-            allowedCapabilities = "Prepare post drafts and profile checklists safely inside Kabeesh AI, then share manually via LinkedIn.",
+            allowedCapabilities = "Prepare post drafts and profile checklists safely inside Personal AI, then share manually via LinkedIn.",
             restrictionNote = "No scraping or unofficial automation. Official posting requires LinkedIn Developer App review.",
         ),
         OfficialIntegrationSpec(

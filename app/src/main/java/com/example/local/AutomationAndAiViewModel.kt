@@ -139,7 +139,7 @@ class AutomationAndAiViewModel(
                 context = appContext,
                 db = db,
                 category = NotificationCategory.DAILY_BRIEF,
-                title = "Kabeesh AI Test Alert",
+                title = "Personal AI Test Alert",
                 body = "Notification delivery is active and respecting your category preferences.",
             )
             _statusBanner.value = if (delivered) {

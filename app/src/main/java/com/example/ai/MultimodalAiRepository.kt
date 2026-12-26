@@ -86,7 +86,7 @@ class MultimodalAiRepository {
             modelName = modelName,
             systemInstruction = content {
                 text(
-                    "You are Kabeesh AI Multimodal Assistant. Analyze attached images, screenshots, PDFs, or source code clearly and honestly. " +
+                    "You are Personal AI Multimodal Assistant. Analyze attached images, screenshots, PDFs, or source code clearly and honestly. " +
                         "Never fabricate unreadable details. Never repeat secrets or API keys if present; warn the user instead. " +
                         "Use crisp headings and bullet points."
                 )

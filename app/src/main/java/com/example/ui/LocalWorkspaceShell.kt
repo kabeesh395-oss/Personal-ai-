@@ -12,16 +12,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -129,21 +126,21 @@ import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.VoiceAndMultimodalToolbar
 import com.example.voice.VoiceAssistantManager
 import com.example.ui.theme.GlassBorder
-import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonPurple
+import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 
 private val FULL_BAR_SECTIONS = listOf(
     NavSection.DASHBOARD,
-    NavSection.STUDY,
     NavSection.TASKS,
     NavSection.CHAT,
+    NavSection.STUDY,
     NavSection.AGENTS,
 )
 
@@ -353,7 +350,7 @@ fun LocalWorkspaceShell(
         runCatching {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "application/json"
-                putExtra(Intent.EXTRA_SUBJECT, "Kabeesh AI Personal Memory Export")
+                putExtra(Intent.EXTRA_SUBJECT, "Personal AI Personal Memory Export")
                 putExtra(Intent.EXTRA_TEXT, json)
             }
             context.startActivity(Intent.createChooser(send, "Export Memory JSON"))
@@ -548,7 +545,8 @@ fun LocalWorkspaceShell(
                     )
                 },
                 memoryEnabled = profile.memoryEnabled,
-                modelBadgeLabel = currentModelProfile.displayName,
+                allowsOnline = currentModelProfile.allowsCloudAi,
+                onOpenSettings = { navigateTo(NavSection.SETTINGS) },
                 phase8PanelContent = { promptPreview, setPrompt ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         VoiceAndMultimodalToolbar(
@@ -592,7 +590,7 @@ fun LocalWorkspaceShell(
                 studyMistakes = studyMistakes,
                 studyPlan = studyPlan,
                 memoryEnabled = profile.memoryEnabled,
-                localOnlyLabel = "Device-local SQLite",
+                localOnlyLabel = "On this device",
                 onToggleMemoryEnabled = viewModel::updateMemoryEnabled,
                 onSaveMemory = { id, cat, title, content, conf, tags, pinned ->
                     memoryVm.saveMemory(id = id, category = cat, title = title, content = content, confidence = conf, tagsCsv = tags, pinned = pinned)
@@ -798,24 +796,25 @@ fun LocalWorkspaceShell(
                                 },
                                 title = {
                                     Text(
-                                        text = if (currentSection == NavSection.DASHBOARD) "Kabeesh AI" else currentSection.label,
+                                        text = if (currentSection == NavSection.DASHBOARD) "Personal AI" else currentSection.label,
                                         style = MaterialTheme.typography.titleLarge,
                                         color = TextPrimary,
                                     )
                                 },
                                 actions = {
-                                    NeonBadge(text = "LIVE AI", color = NeonEmerald)
-                                    Spacer(Modifier.width(10.dp))
+                                    IconButton(onClick = { navigateTo(NavSection.SETTINGS) }) {
+                                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = TextSecondary)
+                                    }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MidnightSurface.copy(alpha = 0.78f),
+                                    containerColor = ObsidianBg,
                                 ),
                             )
                         },
                         bottomBar = {
                             NavigationBar(
-                                containerColor = GlassSurface.copy(alpha = 0.94f),
-                                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                                containerColor = MidnightSurface,
+                                tonalElevation = 0.dp,
                             ) {
                                 FULL_BAR_SECTIONS.forEach { section ->
                                     NavigationBarItem(
@@ -853,8 +852,8 @@ private fun LocalSidebarHeader(activeMonthKey: String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_kabeesh_logo_1797754835319),
-            contentDescription = "Kabeesh AI logo",
+            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+            contentDescription = "Personal AI logo",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(40.dp)
@@ -864,13 +863,13 @@ private fun LocalSidebarHeader(activeMonthKey: String) {
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
-                text = "Kabeesh AI",
+                text = "Personal AI",
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "SQLite · Cycle $activeMonthKey",
+                text = "Device · $activeMonthKey",
                 style = MaterialTheme.typography.labelSmall,
                 color = NeonCyan,
             )
@@ -897,6 +896,7 @@ private fun LocalSettingsScreen(
     onOpenCloudSignIn: () -> Unit,
     automationContent: (@Composable () -> Unit)? = null,
 ) {
+    val configured = remember { com.example.data.cloudConfigured() }
     var draftName by remember(displayName) { mutableStateOf(displayName) }
 
     LazyColumn(
@@ -914,13 +914,13 @@ private fun LocalSettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Storage, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Local-First Workspace", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text("Device storage", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     }
-                    NeonBadge(text = "LIVE AI", color = NeonEmerald)
+
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Tasks, Study progress, Chat history, Research briefs, and Career handles persist locally in Room SQLite (kabeesh_local.db). Gemini AI Tutor/Chat/Research run live via Firebase AI Logic & App Check.",
+                    text = "Your tasks and history stay on this device. AI requests use the internet and can include workspace context.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
@@ -978,7 +978,7 @@ private fun LocalSettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Choose how Kabeesh AI answers requests. Free-first policy: never silently switches to paid APIs.",
+                    text = "Choose a model or turn off online answers.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
@@ -1049,7 +1049,7 @@ private fun LocalSettingsScreen(
                 Text("Starter Task Templates", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Adds missing default permanent habits and monthly goals into SQLite without overwriting existing records.",
+                    text = "Add example habits and goals. Your tasks stay unchanged.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
@@ -1069,20 +1069,20 @@ private fun LocalSettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Optional Google Cloud Sync", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text("Google account", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Everything already works offline-first with live AI right here. Sign in with Google only if you want multi-device Firestore sync.",
+                    text = if (configured) "Sign in to open your synced workspace. Local data stays separate." else com.example.data.OFFLINE_BUILD_MESSAGE,
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(
+                if (configured) TextButton(
                     onClick = onOpenCloudSignIn,
                     modifier = Modifier.testTag("open_cloud_sign_in_button"),
                 ) {
-                    Text("Switch to Google Cloud Workspace →", color = NeonEmerald, fontWeight = FontWeight.Bold)
+                    Text("Sign in with Google", color = NeonEmerald, fontWeight = FontWeight.Bold)
                 }
             }
         }

@@ -121,7 +121,7 @@ class DailyBriefAndMaintenanceWorker(
                 context = applicationContext,
                 db = db,
                 category = NotificationCategory.DAILY_BRIEF,
-                title = "Kabeesh AI Daily Brief",
+                title = "Personal AI Daily Brief",
                 body = summaryText,
                 prefsOverride = prefs,
             )

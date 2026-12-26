@@ -131,7 +131,7 @@ object NaturalLanguageRouter {
         val lower = prompt.lowercase()
         val matched = DANGEROUS_COMMAND_PATTERNS.firstOrNull { it in lower }
         return matched?.let {
-            "Blocked automatic execution: detected potentially destructive action (\"$it\"). Kabeesh AI never runs destructive commands automatically."
+            "Blocked automatic execution: detected potentially destructive action (\"$it\"). Personal AI never runs destructive commands automatically."
         }
     }
 

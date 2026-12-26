@@ -11,16 +11,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -133,11 +130,11 @@ import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.VoiceAndMultimodalToolbar
 import com.example.voice.VoiceAssistantManager
 import com.example.ui.theme.GlassBorder
-import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonRose
+import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.DataUiState
@@ -172,13 +169,13 @@ private val COMPACT_BAR_SECTIONS = listOf(
 fun KabeeshApp() {
     val context = LocalContext.current
     val auth = remember(context.applicationContext) {
-        // Public builds can omit google-services.json. Only cloud sign-in needs Firebase.
+        // Public builds can omit google-services.json. Keep local tasks and lessons available in that edition.
         FirebaseApp.getApps(context.applicationContext)
             .firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
             ?.let { FirebaseAuth.getInstance(it) }
     }
     var currentUser by remember(auth) { mutableStateOf(auth?.currentUser) }
-    var showCloudAuth by remember { mutableStateOf(false) }
+    var showCloudAuth by rememberSaveable { mutableStateOf(auth != null) }
 
     DisposableEffect(auth) {
         if (auth == null) {
@@ -238,7 +235,7 @@ private fun WorkspaceShell(
         factory = viewModelFactory {
             initializer {
                 WorkspaceViewModel(
-                    repository = WorkspaceRepository(context.applicationContext),
+                    repository = WorkspaceRepository(context.applicationContext, userId),
                 )
             }
         },
@@ -382,7 +379,7 @@ private fun WorkspaceShell(
         runCatching {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "application/json"
-                putExtra(Intent.EXTRA_SUBJECT, "Kabeesh AI Personal Memory Export")
+                putExtra(Intent.EXTRA_SUBJECT, "Personal AI Personal Memory Export")
                 putExtra(Intent.EXTRA_TEXT, json)
             }
             context.startActivity(Intent.createChooser(send, "Export Memory JSON"))
@@ -481,7 +478,7 @@ private fun WorkspaceShell(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(color = NeonCyan)
                             Spacer(Modifier.height(12.dp))
-                            Text("Syncing Kabeesh AI workspace…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("Syncing Personal AI workspace…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                 }
@@ -961,7 +958,7 @@ private fun WorkspaceShell(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            text = if (currentSection == NavSection.DASHBOARD) "Kabeesh AI" else currentSection.label,
+                                            text = if (currentSection == NavSection.DASHBOARD) "Personal AI" else currentSection.label,
                                             style = MaterialTheme.typography.titleLarge,
                                             color = TextPrimary,
                                         )
@@ -976,14 +973,14 @@ private fun WorkspaceShell(
                                     }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MidnightSurface.copy(alpha = 0.78f),
+                                    containerColor = ObsidianBg,
                                 ),
                             )
                         },
                         bottomBar = {
                             NavigationBar(
-                                containerColor = GlassSurface.copy(alpha = 0.94f),
-                                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                                containerColor = MidnightSurface,
+                                tonalElevation = 0.dp,
                             ) {
                                 COMPACT_BAR_SECTIONS.forEach { section ->
                                     NavigationBarItem(
@@ -1027,8 +1024,8 @@ private fun SidebarBrandHeader(activeMonthKey: String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_kabeesh_logo_1797754835319),
-            contentDescription = "Kabeesh AI logo",
+            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+            contentDescription = "Personal AI logo",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(40.dp)
@@ -1038,7 +1035,7 @@ private fun SidebarBrandHeader(activeMonthKey: String) {
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
-                text = "Kabeesh AI",
+                text = "Personal AI",
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,

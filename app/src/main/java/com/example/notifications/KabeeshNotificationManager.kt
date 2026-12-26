@@ -136,7 +136,7 @@ object KabeeshNotificationManager {
                     body = cleanBody,
                     createdAtMs = now,
                     deliveredToSystem = false,
-                    deliveryNote = "Muted in Kabeesh AI notification preferences.",
+                    deliveryNote = "Muted in Personal AI notification preferences.",
                 )
             )
             return false

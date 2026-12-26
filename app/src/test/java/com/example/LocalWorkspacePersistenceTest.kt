@@ -1,15 +1,26 @@
 package com.example
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AgentId
 import com.example.data.MilestoneStatus
+import com.example.data.MessageRole
 import com.example.data.TaskCategory
 import com.example.data.TaskPriority
 import com.example.data.TaskRecurrence
 import com.example.local.KabeeshLocalDatabase
 import com.example.local.LocalWorkspaceRepository
+import com.example.local.LocalWorkspaceViewModel
+import com.example.local.Phase6MemoryRepository
+import com.example.viewmodel.ChatStreamState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -52,6 +63,80 @@ class LocalWorkspacePersistenceTest {
     fun tearDown() {
         db.close()
         context.deleteDatabase(dbName)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun failedMemoryPreparationExitsLoadingAndAllowsEditingAgain() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        // Force the real memory DAO's first write to fail, without reaching any AI provider.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_memory_preflight BEFORE INSERT ON local_agent_memory_permissions " +
+                "BEGIN SELECT RAISE(ABORT, 'forced memory preflight failure'); END"
+        )
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        val vm = LocalWorkspaceViewModel(repo, memoryRepo = Phase6MemoryRepository(db))
+        try {
+            vm.sendMessage("Synthetic question")
+            val failure = withTimeout(10_000) {
+                vm.chatStreamState.first { it is ChatStreamState.Error }
+            }
+            assertEquals("Synthetic question", (failure as ChatStreamState.Error).retryText)
+            assertTrue(repo.observeChatMessages().first().isEmpty())
+            vm.clearChatError()
+            assertEquals(ChatStreamState.Idle, vm.chatStreamState.value)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun failedChatSaveRollsBackAndStopsBeforeAiCall() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        fun failThreadTouch() {
+            // Fail the second write, after the message insert.
+            db.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER fail_chat_touch BEFORE UPDATE ON local_chat_threads " +
+                    "BEGIN SELECT RAISE(ABORT, 'forced thread update failure'); END"
+            )
+        }
+        fun restoreThreadTouch() {
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_chat_touch")
+        }
+
+        failThreadTouch()
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        val vm = LocalWorkspaceViewModel(repo)
+        try {
+            vm.sendMessage("Synthetic question")
+            val failure = withTimeout(10_000) {
+                vm.chatStreamState.first { it is ChatStreamState.Error }
+            } as ChatStreamState.Error
+            assertTrue(failure.message.contains("No AI request was sent"))
+            assertEquals("Synthetic question", failure.retryText)
+            assertTrue(repo.observeChatMessages().first().isEmpty())
+            vm.clearChatError()
+            assertEquals(ChatStreamState.Idle, vm.chatStreamState.value)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+        restoreThreadTouch()
+
+        // Retry the local save only; intentional message creation remains supported.
+        repo.saveChatMessage(AgentId.MANAGER, MessageRole.USER, "Synthetic question", false, null).getOrThrow()
+        assertEquals(1, repo.observeChatMessages().first().size)
+        failThreadTouch()
+        assertTrue(repo.saveChatMessage(AgentId.MANAGER, MessageRole.AGENT, "Synthetic answer", false, null).isFailure)
+        assertEquals(1, repo.observeChatMessages().first().size)
+        restoreThreadTouch()
+        repo.saveChatMessage(AgentId.MANAGER, MessageRole.AGENT, "Synthetic answer", false, null).getOrThrow()
+        val saved = repo.observeChatMessages().first()
+        assertEquals(2, saved.size)
+        assertEquals(1, saved.count { it.content == "Synthetic question" })
+        assertEquals(1, saved.count { it.content == "Synthetic answer" })
     }
 
     @Test
@@ -107,6 +192,42 @@ class LocalWorkspacePersistenceTest {
         assertEquals("Practice SQL joins", tasks.first().title)
         assertEquals(TaskCategory.PERMANENT, tasks.first().categoryEnum)
         assertEquals(TaskPriority.HIGH, tasks.first().priorityEnum)
+    }
+
+    @Test
+    fun taskToggleFailureRollsBackTaskAndHistoryAndAllowsRetry() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.createTask(
+            title = "Synthetic rollback task",
+            description = null,
+            category = TaskCategory.PERMANENT,
+            recurrence = TaskRecurrence.DAILY,
+            customDays = null,
+            priority = TaskPriority.HIGH,
+            monthKey = "",
+            deadline = null,
+            assignedAgent = AgentId.STUDY,
+        ).getOrThrow()
+        val initial = repo.observeTasks().first().first { it.title == "Synthetic rollback task" }
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_task_history BEFORE INSERT ON local_task_history " +
+                "BEGIN SELECT RAISE(ABORT, 'forced task history failure'); END"
+        )
+        assertTrue(repo.toggleTaskCompleted(initial).isFailure)
+        assertEquals(initial, repo.observeTasks().first().first { it.id == initial.id })
+        assertTrue(repo.toggleTaskPaused(initial).isFailure)
+        assertEquals(initial, repo.observeTasks().first().first { it.id == initial.id })
+        assertTrue(db.taskHistoryDao().observeRecentHistory().first().none { it.taskId == initial.id })
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_task_history")
+        repo.toggleTaskCompleted(initial).getOrThrow()
+        repo.toggleTaskPaused(initial).getOrThrow()
+        val saved = repo.observeTasks().first().first { it.id == initial.id }
+        assertTrue(saved.completed)
+        assertTrue(saved.paused)
+        assertEquals(1L, saved.streakCount)
+        val history = db.taskHistoryDao().observeRecentHistory().first().filter { it.taskId == initial.id }
+        assertEquals(2, history.size)
+        assertEquals(setOf("COMPLETED", "PAUSED"), history.map { it.action }.toSet())
     }
 
     @Test

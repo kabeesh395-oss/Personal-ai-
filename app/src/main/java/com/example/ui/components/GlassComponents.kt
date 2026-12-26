@@ -37,8 +37,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,6 +51,9 @@ import com.example.ui.theme.GlassSurfaceHigh
 import com.example.ui.theme.NeonBlue
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonPurple
+import com.example.ui.theme.NeonRose
+import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.OnNeonDark
 import com.example.ui.theme.TextPrimary
@@ -67,7 +68,14 @@ fun agentIcon(agent: AgentId): ImageVector = when (agent) {
     AgentId.RESEARCH -> Icons.Rounded.Science
 }
 
-fun agentColor(agent: AgentId): Color = Color(agent.accentHex)
+fun agentColor(agent: AgentId): Color = when (agent) {
+    AgentId.MANAGER -> NeonCyan
+    AgentId.DAILY_TASK -> NeonBlue
+    AgentId.STUDY -> NeonEmerald
+    AgentId.CAREER -> NeonAmber
+    AgentId.GITHUB -> NeonPurple
+    AgentId.RESEARCH -> NeonRose
+}
 
 @Composable
 fun WorkspaceBackdrop(
@@ -77,37 +85,7 @@ fun WorkspaceBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
-            .drawBehind {
-                // Subtle futuristic ambient radial glows
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(NeonCyan.copy(alpha = 0.11f), Color.Transparent),
-                        center = Offset(size.width * 0.15f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.55f,
-                    ),
-                    radius = size.maxDimension * 0.55f,
-                    center = Offset(size.width * 0.15f, size.height * 0.08f),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(NeonPurple.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.25f),
-                        radius = size.maxDimension * 0.50f,
-                    ),
-                    radius = size.maxDimension * 0.50f,
-                    center = Offset(size.width * 0.88f, size.height * 0.25f),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(NeonBlue.copy(alpha = 0.08f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.92f),
-                        radius = size.maxDimension * 0.45f,
-                    ),
-                    radius = size.maxDimension * 0.45f,
-                    center = Offset(size.width * 0.5f, size.height * 0.92f),
-                )
-            },
+            .background(ObsidianBg),
         content = content,
     )
 }
@@ -122,16 +100,7 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val borderBrush = if (glowColor != null) {
-        Brush.linearGradient(
-            listOf(glowColor.copy(alpha = 0.55f), GlassBorder.copy(alpha = 0.45f), NeonPurple.copy(alpha = 0.28f))
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(GlassBorder.copy(alpha = 0.8f), GlassBorder.copy(alpha = 0.3f))
-        )
-    }
-
+    val outline = glowColor?.copy(alpha = 0.12f) ?: GlassBorder.copy(alpha = 0.55f)
     val clickableModifier = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
     } else {
@@ -141,11 +110,11 @@ fun GlassCard(
     Surface(
         modifier = modifier
             .clip(shape)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
+            .border(width = 1.dp, color = outline, shape = shape)
             .then(clickableModifier),
-        color = GlassSurface.copy(alpha = 0.82f),
+        color = GlassSurface,
         shape = shape,
-        tonalElevation = 2.dp,
+        tonalElevation = 0.dp,
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
