@@ -18,31 +18,38 @@ The Instabox VM described for this project is capped at 2 hours per run (up to 8
 
 ## Bring-up
 
-Requires Node.js 24.11+, Ollama, and Tailscale on the always-on host. On Windows, open PowerShell in the repository and run:
+Requires Node.js 24.11+, Ollama, and Tailscale on the host.
+
+On Windows, run:
 
 ```powershell
 .\agent\Setup-Agent.ps1
 ```
 
-This starts Paperclip in authenticated tailnet mode. Keep the terminal open for the first run. On a second terminal, configure a local OpenCode model through Ollama:
+On a Linux cloud VM such as Instabox, run:
 
-```powershell
+```bash
+chmod +x agent/setup-agent.sh
+./agent/setup-agent.sh
+```
+
+The Linux script checks Node and Tailscale, then starts Paperclip in authenticated tailnet mode. First connect Tailscale on the VM and phone. Claim the board in the browser if Paperclip asks. Keep the shell session open; this VM's runtime limit still applies.
+
+On a second shell, configure a local OpenCode model through Ollama:
+
+```bash
 ollama launch opencode
 ```
 
 In Paperclip, create one agent named **Kabeesh Personal Intelligence**, select the OpenCode local adapter, and paste the instructions from `SKILL.md`. Use a local model that fits the host memory. Paperclip must be able to access the same local OpenCode installation.
 
-Run again later with:
+Later, restart Paperclip with `agent/Start-Agent.ps1` on Windows or `npx paperclipai run` on Linux.
 
-```powershell
-.\agent\Start-Agent.ps1
-```
-
-Open the private tailnet URL from your phone and add it to the home screen. For recurring tasks, use Paperclip's routines/heartbeats with a small frequency and budget. Do not use an idle keepalive to evade the VM's runtime cap.
+Open the private tailnet URL from your phone and add it to the home screen. For recurring tasks, use Paperclip routines/heartbeats with a low frequency. Do not use an idle keepalive to evade the VM runtime cap.
 
 ## Importing skills
 
-Run `Import-Reviewed-Skills.ps1` after Paperclip is set up. It asks for a company ID and a skill selection, imports only into the company library, and does not attach a skill to an agent or execute repository scripts. Inspect imported skill files in Paperclip before enabling them.
+Run `agent/Import-Reviewed-Skills.ps1` after Paperclip is set up. It asks for a company ID and a skill selection, imports only into the company library, and does not attach a skill to an agent or execute repository scripts. Inspect imported skill files in Paperclip before enabling them.
 
 - Design: Taste Skill, Impeccable, UI UX Pro Max
 - Architecture: Archify
@@ -51,4 +58,4 @@ Run `Import-Reviewed-Skills.ps1` after Paperclip is set up. It asks for a compan
 - Agent efficiency: Ponytail (review repository contents first)
 - Reverse engineering: Reverse API Engineer (only for systems you own or may test)
 
-No private keys or account tokens belong in this folder. Some skills have optional external data or API dependencies; the import itself does not provide those services.
+No private keys or account tokens belong in this folder. Some skills have optional external data or API dependencies; importing the skill does not provide those services.
