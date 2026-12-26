@@ -509,7 +509,7 @@ class LocalWorkspaceViewModel(
         }
         val modelProfile = AiModelProfile.fromRaw(profile.value.preferredAiModel)
         if (!modelProfile.allowsCloudAi) {
-            _chatStreamState.value = ChatStreamState.Error("Cloud AI is disabled in Settings (Local-Only Privacy Mode).")
+            _chatStreamState.value = ChatStreamState.Error("Cloud AI is disabled in Settings (Local-Only Privacy Mode).", text)
             return
         }
 
@@ -558,7 +558,7 @@ class LocalWorkspaceViewModel(
                     threadId = threadId,
                     attachmentLabel = attachmentLabel,
                 ).onFailure { error ->
-                    reportFailedChatSave(error)
+                    reportFailedChatSave(error, retryText = text)
                     return@launch
                 }
 
@@ -638,23 +638,23 @@ class LocalWorkspaceViewModel(
                 _chatStreamState.value = ChatStreamState.Idle
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Chat AI timed out", e)
-                _chatStreamState.value = ChatStreamState.Error("AI response timed out. Please try again.")
+                _chatStreamState.value = ChatStreamState.Error("AI response timed out. Please try again.", text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Chat AI failed (${e.javaClass.simpleName})")
                 _chatStreamState.value = ChatStreamState.Error(
-                    com.example.data.chatFailureMessage(e)
+                    com.example.data.chatFailureMessage(e), text
                 )
             }
         }
     }
 
-    private fun reportFailedChatSave(error: Throwable, agent: AgentId = _selectedAgent.value, unsavedReply: String? = null) {
+    private fun reportFailedChatSave(error: Throwable, agent: AgentId = _selectedAgent.value, unsavedReply: String? = null, retryText: String? = null) {
         if (error is CancellationException) throw error
         Log.w(TAG, "Local chat save failed (${error.javaClass.simpleName})")
         _chatStreamState.value = if (unsavedReply == null) {
-            ChatStreamState.Error("Your question could not be saved. No AI request was sent. Edit it and try again.")
+            ChatStreamState.Error("Your question could not be saved. No AI request was sent. Edit it and try again.", retryText)
         } else {
             ChatStreamState.UnsavedReply(agent, unsavedReply)
         }

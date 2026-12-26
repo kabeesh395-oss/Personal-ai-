@@ -81,7 +81,7 @@ class LocalWorkspacePersistenceTest {
             val failure = withTimeout(10_000) {
                 vm.chatStreamState.first { it is ChatStreamState.Error }
             }
-            assertTrue(failure is ChatStreamState.Error)
+            assertEquals("Synthetic question", (failure as ChatStreamState.Error).retryText)
             assertTrue(repo.observeChatMessages().first().isEmpty())
             vm.clearChatError()
             assertEquals(ChatStreamState.Idle, vm.chatStreamState.value)
@@ -115,6 +115,7 @@ class LocalWorkspacePersistenceTest {
                 vm.chatStreamState.first { it is ChatStreamState.Error }
             } as ChatStreamState.Error
             assertTrue(failure.message.contains("No AI request was sent"))
+            assertEquals("Synthetic question", failure.retryText)
             assertTrue(repo.observeChatMessages().first().isEmpty())
             vm.clearChatError()
             assertEquals(ChatStreamState.Idle, vm.chatStreamState.value)
