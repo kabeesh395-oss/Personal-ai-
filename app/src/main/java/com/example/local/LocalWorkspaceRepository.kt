@@ -307,75 +307,79 @@ class LocalWorkspaceRepository(
     }
 
     suspend fun toggleTaskCompleted(task: WorkspaceTask): Result<Unit> = runCatching {
-        val existing = taskDao.getTaskById(task.id) ?: error("Task not found.")
-        val newCompleted = !existing.completed
-        val today = currentDateKey()
-        val isPermanent = existing.category == TaskCategory.PERMANENT.name
-        val newStreak: Long
-        val newBest: Long
-        val newLastDate: String?
+        db.withTransaction {
+            val existing = taskDao.getTaskById(task.id) ?: error("Task not found.")
+            val newCompleted = !existing.completed
+            val today = currentDateKey()
+            val isPermanent = existing.category == TaskCategory.PERMANENT.name
+            val newStreak: Long
+            val newBest: Long
+            val newLastDate: String?
 
-        if (isPermanent) {
-            if (newCompleted) {
-                val alreadyCountedToday = existing.lastCompletedDate == today
-                newStreak = if (alreadyCountedToday) existing.streakCount else existing.streakCount + 1L
-                newBest = maxOf(existing.bestStreak, newStreak)
-                newLastDate = today
+            if (isPermanent) {
+                if (newCompleted) {
+                    val alreadyCountedToday = existing.lastCompletedDate == today
+                    newStreak = if (alreadyCountedToday) existing.streakCount else existing.streakCount + 1L
+                    newBest = maxOf(existing.bestStreak, newStreak)
+                    newLastDate = today
+                } else {
+                    newStreak = if (existing.lastCompletedDate == today) maxOf(0L, existing.streakCount - 1L) else existing.streakCount
+                    newBest = existing.bestStreak
+                    newLastDate = if (existing.lastCompletedDate == today) null else existing.lastCompletedDate
+                }
             } else {
-                newStreak = if (existing.lastCompletedDate == today) maxOf(0L, existing.streakCount - 1L) else existing.streakCount
+                newStreak = existing.streakCount
                 newBest = existing.bestStreak
-                newLastDate = if (existing.lastCompletedDate == today) null else existing.lastCompletedDate
+                newLastDate = if (newCompleted) today else existing.lastCompletedDate
             }
-        } else {
-            newStreak = existing.streakCount
-            newBest = existing.bestStreak
-            newLastDate = if (newCompleted) today else existing.lastCompletedDate
-        }
 
-        val now = System.currentTimeMillis()
-        taskDao.updateTask(
-            existing.copy(
-                completed = newCompleted,
-                streakCount = newStreak,
-                bestStreak = newBest,
-                lastCompletedDate = newLastDate,
-                updatedAtMs = now,
+            val now = System.currentTimeMillis()
+            taskDao.updateTask(
+                existing.copy(
+                    completed = newCompleted,
+                    streakCount = newStreak,
+                    bestStreak = newBest,
+                    lastCompletedDate = newLastDate,
+                    updatedAtMs = now,
+                )
             )
-        )
-        db.taskHistoryDao().insert(
-            LocalTaskHistoryEntity(
-                id = UUID.randomUUID().toString(),
-                taskId = existing.id,
-                taskTitle = existing.title,
-                category = existing.category,
-                action = if (newCompleted) "COMPLETED" else "UNCHECKED",
-                dateKey = today,
-                createdAtMs = now,
+            db.taskHistoryDao().insert(
+                LocalTaskHistoryEntity(
+                    id = UUID.randomUUID().toString(),
+                    taskId = existing.id,
+                    taskTitle = existing.title,
+                    category = existing.category,
+                    action = if (newCompleted) "COMPLETED" else "UNCHECKED",
+                    dateKey = today,
+                    createdAtMs = now,
+                )
             )
-        )
+        }
     }
 
     suspend fun toggleTaskPaused(task: WorkspaceTask): Result<Unit> = runCatching {
-        val existing = taskDao.getTaskById(task.id) ?: error("Task not found.")
-        val now = System.currentTimeMillis()
-        val newPaused = !existing.paused
-        taskDao.updateTask(
-            existing.copy(
-                paused = newPaused,
-                updatedAtMs = now,
+        db.withTransaction {
+            val existing = taskDao.getTaskById(task.id) ?: error("Task not found.")
+            val now = System.currentTimeMillis()
+            val newPaused = !existing.paused
+            taskDao.updateTask(
+                existing.copy(
+                    paused = newPaused,
+                    updatedAtMs = now,
+                )
             )
-        )
-        db.taskHistoryDao().insert(
-            LocalTaskHistoryEntity(
-                id = UUID.randomUUID().toString(),
-                taskId = existing.id,
-                taskTitle = existing.title,
-                category = existing.category,
-                action = if (newPaused) "PAUSED" else "RESUMED",
-                dateKey = currentDateKey(),
-                createdAtMs = now,
+            db.taskHistoryDao().insert(
+                LocalTaskHistoryEntity(
+                    id = UUID.randomUUID().toString(),
+                    taskId = existing.id,
+                    taskTitle = existing.title,
+                    category = existing.category,
+                    action = if (newPaused) "PAUSED" else "RESUMED",
+                    dateKey = currentDateKey(),
+                    createdAtMs = now,
+                )
             )
-        )
+        }
     }
 
     suspend fun deleteTask(taskId: String): Result<Unit> = runCatching {

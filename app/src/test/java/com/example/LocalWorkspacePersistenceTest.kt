@@ -195,6 +195,42 @@ class LocalWorkspacePersistenceTest {
     }
 
     @Test
+    fun taskToggleFailureRollsBackTaskAndHistoryAndAllowsRetry() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        repo.createTask(
+            title = "Synthetic rollback task",
+            description = null,
+            category = TaskCategory.PERMANENT,
+            recurrence = TaskRecurrence.DAILY,
+            customDays = null,
+            priority = TaskPriority.HIGH,
+            monthKey = "",
+            deadline = null,
+            assignedAgent = AgentId.STUDY,
+        ).getOrThrow()
+        val initial = repo.observeTasks().first().first { it.title == "Synthetic rollback task" }
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_task_history BEFORE INSERT ON local_task_history " +
+                "BEGIN SELECT RAISE(ABORT, 'forced task history failure'); END"
+        )
+        assertTrue(repo.toggleTaskCompleted(initial).isFailure)
+        assertEquals(initial, repo.observeTasks().first().first { it.id == initial.id })
+        assertTrue(repo.toggleTaskPaused(initial).isFailure)
+        assertEquals(initial, repo.observeTasks().first().first { it.id == initial.id })
+        assertTrue(db.taskHistoryDao().observeRecentHistory().first().none { it.taskId == initial.id })
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_task_history")
+        repo.toggleTaskCompleted(initial).getOrThrow()
+        repo.toggleTaskPaused(initial).getOrThrow()
+        val saved = repo.observeTasks().first().first { it.id == initial.id }
+        assertTrue(saved.completed)
+        assertTrue(saved.paused)
+        assertEquals(1L, saved.streakCount)
+        val history = db.taskHistoryDao().observeRecentHistory().first().filter { it.taskId == initial.id }
+        assertEquals(2, history.size)
+        assertEquals(setOf("COMPLETED", "PAUSED"), history.map { it.action }.toSet())
+    }
+
+    @Test
     fun toggleTaskCompleted_updatesPermanentStreakHonestly() = runBlocking {
         repo.ensureInitialized().getOrThrow()
         repo.createTask(
