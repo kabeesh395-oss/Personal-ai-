@@ -1,20 +1,24 @@
 # Kabeesh Personal Intelligence
 
-A Paperclip agent kit for mobile-first operation, built around the existing Personal AI Workspace rather than replacing its Android app.
+One Paperclip agent with all the requested skills and tool references attached. The existing Android Personal AI app stays separate and is not replaced.
 
-## What it is
+## One agent, many capabilities
 
-- Paperclip is the self-hosted agent control plane: tasks, schedules, run history, approvals, and skills.
-- Ollama + OpenCode can provide local inference without token charges when the model is downloaded and run locally.
-- Paperclip's web UI can be opened on a phone. Keep it behind a private network such as Tailscale; do not expose its port publicly.
-- `SKILL.md` defines the agent's mission, routing, and approval boundaries.
-- `skills-catalog.json` sorts every link from the request into skills, apps, frameworks, or unresolved sources.
+Paperclip is the control plane. The agent's `SKILL.md` routes requests to design, architecture, coding, career, research, writing, video, mobile development, and authorized reverse-engineering capabilities. Import all skill-containing repos with `Import-Reviewed-Skills.ps1`, then open **Kabeesh Personal Intelligence → Skills** and enable every imported skill on this one agent. Paperclip reads skill descriptions and loads task-relevant skills as needed, so the agent does not need to paste every full skill into every prompt.
+
+Some links are full tools/frameworks rather than skills:
+
+- **REA** is the official reverse-engineering MCP/CLI repository. `rea.tools` maps to `morluto/rea`.
+- **HyperFrames**, **Open Design**, and **Career Ops** are applications/toolchains that also publish skills. Their skills are imported, but their app or MCP may need separate setup before the agent can use the full runtime.
+- **React Native** is a framework and documentation source, not an installable agent skill.
+- **Addy Osmani** is a GitHub profile; use a specific public repository as a reference when relevant.
+- Paperclip imports instructions/support files. It does not run the repositories' setup scripts or install all app dependencies.
 
 ## Cost and uptime
 
-The Paperclip software and local model inference can cost $0. Power and internet still cost money. A computer must stay on and online for continuous availability.
+Paperclip software and local Ollama inference can cost $0. A host still needs power and internet. A local model avoids token billing but uses host memory, disk, and compute. Hosted APIs, HeyGen credits, and optional research sources can cost money or have quotas; the agent must ask before using paid credits and never silently switch providers.
 
-The Instabox VM described for this project is capped at 2 hours per run (up to 8 hours with use), so it cannot guarantee 24/7 availability. Android WorkManager is suitable for periodic jobs, not an always-running server. This kit does not pretend either is 24/7.
+The Instabox VM described for this project is capped at 2 hours per run (up to 8 hours with use), so it cannot guarantee 24/7 availability. Android WorkManager can run periodic jobs but is not an always-running server.
 
 ## Bring-up
 
@@ -33,7 +37,7 @@ chmod +x agent/setup-agent.sh
 ./agent/setup-agent.sh
 ```
 
-The Linux script checks Node and Tailscale, then starts Paperclip in authenticated tailnet mode. First connect Tailscale on the VM and phone. Claim the board in the browser if Paperclip asks. Keep the shell session open; this VM's runtime limit still applies.
+Connect Tailscale on the host and phone before opening Paperclip. Claim the board in the browser if asked. Keep the shell session open; the VM runtime limit still applies.
 
 On a second shell, configure a local OpenCode model through Ollama:
 
@@ -41,21 +45,20 @@ On a second shell, configure a local OpenCode model through Ollama:
 ollama launch opencode
 ```
 
-In Paperclip, create one agent named **Kabeesh Personal Intelligence**, select the OpenCode local adapter, and paste the instructions from `SKILL.md`. Use a local model that fits the host memory. Paperclip must be able to access the same local OpenCode installation.
+In Paperclip, create exactly one agent named **Kabeesh Personal Intelligence**, select the OpenCode local adapter, and paste the instructions from `SKILL.md`. Choose a local model that fits the host memory. Paperclip must be able to reach the same local OpenCode installation.
 
-Later, restart Paperclip with `agent/Start-Agent.ps1` on Windows or `npx paperclipai run` on Linux.
+Then import the full skill set:
 
-Open the private tailnet URL from your phone and add it to the home screen. For recurring tasks, use Paperclip routines/heartbeats with a low frequency. Do not use an idle keepalive to evade the VM runtime cap.
+```powershell
+.\agent\Import-Reviewed-Skills.ps1
+```
 
-## Importing skills
+The script imports every supplied repository that contains skills. It does not execute any imported scripts or install full applications. Review Paperclip's audit results, then enable all imported skills on the one agent. Use the agent's private tailnet URL on your phone and add it to the home screen.
 
-Run `agent/Import-Reviewed-Skills.ps1` after Paperclip is set up. It asks for a company ID and a skill selection, imports only into the company library, and does not attach a skill to an agent or execute repository scripts. Inspect imported skill files in Paperclip before enabling them.
+Install or configure REA/Open Design MCP, HyperFrames CLI, and Career Ops only when a task needs that capability. For any missing dependency, the agent should say exactly what is unavailable and continue with the supported capabilities.
 
-- Design: Taste Skill, Impeccable, UI UX Pro Max
-- Architecture: Archify
-- Writing: Humanizer
-- Recent research: Last 30 Days
-- Agent efficiency: Ponytail (review repository contents first)
-- Reverse engineering: Reverse API Engineer (only for systems you own or may test)
+## Mobile operation
 
-No private keys or account tokens belong in this folder. Some skills have optional external data or API dependencies; importing the skill does not provide those services.
+Use Paperclip on the phone to submit tasks, view plans and logs, and approve or reject work. For recurring work, use low-frequency routines/heartbeats. Keep public actions, submissions, messages, purchases, account/security changes, deletions, and public deployments behind explicit approval.
+
+No private keys or account tokens belong in this folder.
