@@ -1,0 +1,98 @@
+{
+  "name": "Kabeesh Personal Intelligence — one agent, many capabilities",
+  "mode": "Single Paperclip agent with the relevant imported skills attached. Skills are chosen per task; tool dependencies are checked before use.",
+  "review_policy": "Paperclip imports instructions and support files; import does not execute external setup scripts. Review source/permission/credential requirements before running CLIs or MCP servers. Attach every relevant imported skill to the one agent.",
+  "sources": [
+    {
+      "name": "Paperclip",
+      "url": "https://github.com/paperclipai/paperclip",
+      "kind": "agent control plane",
+      "capability": "Manage the one agent, tasks, routines, approvals, and attached skills."
+    },
+    {
+      "name": "Addy Osmani",
+      "url": "https://github.com/addyosmani",
+      "kind": "public GitHub profile and engineering references",
+      "capability": "Use exact public projects as read-only references when a task needs them; do not import the whole profile."
+    },
+    {
+      "name": "REA tools",
+      "url": "https://rea.tools",
+      "officialRepository": "https://github.com/morluto/rea",
+      "kind": "reverse-engineering MCP, CLI, and agent skills",
+      "capability": "Inspect owned/authorized binaries, apps, and runtime behavior. Native tool availability varies."
+    },
+    {
+      "name": "Ponytail",
+      "url": "https://github.com/DietrichGebert/ponytail",
+      "kind": "coding skills and optional CLI",
+      "capability": "Small complete fixes, review, and YAGNI checks."
+    },
+    {
+      "name": "Taste Skill",
+      "url": "https://github.com/Leonxlnx/taste-skill",
+      "kind": "design skills",
+      "capability": "Frontend product design and browser review."
+    },
+    {
+      "name": "Impeccable",
+      "url": "https://github.com/pbakaus/impeccable",
+      "kind": "design skills and optional CLI",
+      "capability": "Design system setup, visual critique, and UI polish."
+    },
+    {
+      "name": "Archify",
+      "url": "https://github.com/tt-a1i/archify",
+      "kind": "architecture skill",
+      "capability": "Architecture diagrams, walkthroughs, and diagnosis."
+    },
+    {
+      "name": "HyperFrames",
+      "url": "https://github.com/heygen-com/hyperframes",
+      "kind": "video CLI and multiple skills",
+      "capability": "Video composition, preview, and render. Local render needs Node/FFmpeg/browser; hosted credits need separate approval."
+    },
+    {
+      "name": "Open Design",
+      "url": "https://github.com/nexu-io/open-design",
+      "kind": "design app, MCP, templates, and skills",
+      "capability": "Local-first design assets and previews. MCP/app must be installed and available to the agent."
+    },
+    {
+      "name": "Career Ops",
+      "url": "https://github.com/career-ops-hq/career-ops",
+      "kind": "career workflow app and skill",
+      "capability": "Job research, CV/JD matching, tailoring, interview prep, and tracking. User submits applications manually."
+    },
+    {
+      "name": "Humanizer",
+      "url": "https://github.com/blader/humanizer",
+      "kind": "writing skill",
+      "capability": "Edit for natural, clear writing while respecting disclosure requirements."
+    },
+    {
+      "name": "Last 30 Days",
+      "url": "https://github.com/mvanhorn/last30days-skill",
+      "kind": "research skill",
+      "capability": "Recent multi-source research; some sources may require optional keys or quotas."
+    },
+    {
+      "name": "React Native",
+      "url": "https://github.com/react/react-native",
+      "kind": "mobile app framework",
+      "capability": "Official framework source/docs for React Native development; not imported as an agent skill."
+    },
+    {
+      "name": "UI UX Pro Max",
+      "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "kind": "design skills",
+      "capability": "Platform-specific UI/UX design and frontend implementation."
+    },
+    {
+      "name": "Reverse API Engineer",
+      "url": "https://github.com/kalil0321/reverse-api-engineer",
+      "kind": "API reverse-engineering skill",
+      "capability": "Map authorized web APIs to typed clients; do not bypass access controls."
+    }
+  ]
+}
