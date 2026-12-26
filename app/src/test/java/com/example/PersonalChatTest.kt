@@ -68,6 +68,25 @@ class PersonalChatTest {
         compose.runOnIdle { assertEquals(listOf(question), sent) }
     }
 
+    @Test fun failedCloudQuestionRestoresOriginalPromptEvenWithoutHistory() {
+        open()
+        compose.runOnIdle { state.value = ChatStreamState.Error("Cloud write failed.", "Original unsaved question") }
+        compose.onNodeWithText("Edit question").performClick()
+        compose.onNodeWithTag("chat_input_field").assertTextContains("Original unsaved question")
+        compose.runOnIdle { assertTrue(sent.isEmpty()) }
+    }
+
+    @Test fun unsavedCloudReplyRemainsVisibleAndBlocksAnotherSendUntilDismissed() {
+        open()
+        compose.runOnIdle { state.value = ChatStreamState.UnsavedReply(AgentId.MANAGER, "Unsaved synthetic answer") }
+        compose.onNodeWithText("Unsaved synthetic answer").assertIsDisplayed()
+        compose.onNodeWithTag("chat_input_field").performTextInput("Next question")
+        compose.onNodeWithTag("chat_send_button").assertIsNotEnabled()
+        compose.onNodeWithText("Dismiss").performClick()
+        compose.onNodeWithTag("chat_send_button").assertIsEnabled()
+        compose.runOnIdle { assertTrue(sent.isEmpty()) }
+    }
+
     @Test fun diagnosticMessagesDistinguishAttestationFromOfflineAndNeverEchoTokens() {
         val failure = RuntimeException("wrapped", Exception("Firebase App Check token is invalid 403 privateValue"))
         val message = chatFailureMessage(failure)

@@ -235,7 +235,7 @@ private fun WorkspaceShell(
         factory = viewModelFactory {
             initializer {
                 WorkspaceViewModel(
-                    repository = WorkspaceRepository(context.applicationContext),
+                    repository = WorkspaceRepository(context.applicationContext, userId),
                 )
             }
         },

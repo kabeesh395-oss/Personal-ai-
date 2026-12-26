@@ -18,19 +18,21 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
-class WorkspaceRepository(private val db: FirebaseFirestore) {
+/** Bind each repository to its workspace owner; late coroutine resumes must never retarget another UID. */
+class WorkspaceRepository(private val db: FirebaseFirestore, private val ownerUid: String) {
 
-    constructor(context: Context) : this(
+    constructor(context: Context, ownerUid: String) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        ),
+        ownerUid,
     )
 
     private val auth = Firebase.auth
 
-    private fun requireUserId(): String =
-        auth.currentUser?.uid?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Please sign in with Google before accessing workspace data.")
+    internal fun requireActiveOwner(): String = requireWorkspaceOwner(ownerUid, auth.currentUser?.uid)
+
+    private fun requireUserId(): String = requireActiveOwner()
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
 
@@ -57,6 +59,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             userDoc(uid)
                 .snapshots()
                 .map { snapshot ->
+                    requireActiveOwner()
                     if (snapshot.exists()) {
                         snapshot.toObject(
                             UserProfile::class.java,
@@ -75,6 +78,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             userDoc(uid).collection("tasks")
                 .snapshots()
                 .map { snapshot ->
+                    requireActiveOwner()
                     snapshot.toObjects(
                         WorkspaceTask::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -92,6 +96,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 .orderBy("phaseNumber", Query.Direction.ASCENDING)
                 .snapshots()
                 .map { snapshot ->
+                    requireActiveOwner()
                     snapshot.toObjects(
                         StudyMilestone::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -108,6 +113,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             userDoc(uid).collection("integrations")
                 .snapshots()
                 .map { snapshot ->
+                    requireActiveOwner()
                     snapshot.toObjects(
                         PlatformIntegration::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -126,6 +132,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 .limit(200)
                 .snapshots()
                 .map { snapshot ->
+                    requireActiveOwner()
                     snapshot.toObjects(
                         ChatMessage::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -136,15 +143,16 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun ensureUserProfile(): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var path = "users/$ownerUid"
         return try {
             val uid = requireUserId()
-            val user = auth.currentUser
+            val user = auth.currentUser?.takeIf { it.uid == uid }
+                ?: throw IllegalStateException("Workspace account changed. Sign in again.")
             val docRef = userDoc(uid)
             path = docRef.path
             val snapshot = docRef.get().await()
             if (!snapshot.exists()) {
-                val safeDisplayName = (user?.displayName?.takeIf { it.isNotBlank() } ?: "Kabeesh")
+                val safeDisplayName = (user?.displayName?.takeIf { it.isNotBlank() } ?: "Personal AI user")
                     .take(120)
                 val payload = mapOf(
                     "userId" to uid,
@@ -171,7 +179,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         displayName: String,
         approvalRequiredDefault: Boolean,
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var path = "users/$ownerUid"
         return try {
             val uid = requireUserId()
             val cleanName = displayName.trim().take(120)
@@ -195,7 +203,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun seedStarterTemplates(activeMonthKey: String): Result<Int> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var path = "users/$ownerUid"
         return try {
             val uid = requireUserId()
             path = "users/$uid"
@@ -325,7 +333,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         deadline: String?,
         assignedAgent: AgentId,
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/tasks"
+        var path = "users/$ownerUid/tasks"
         return try {
             val uid = requireUserId()
             val cleanTitle = title.trim().take(160)
@@ -371,7 +379,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         deadline: String?,
         assignedAgent: AgentId,
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/tasks/$taskId"
+        var path = "users/$ownerUid/tasks/$taskId"
         return try {
             val uid = requireUserId()
             require(taskId.isNotBlank()) { "Task ID is required." }
@@ -400,7 +408,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun toggleTaskCompleted(task: WorkspaceTask): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/tasks/${task.id}"
+        var path = "users/$ownerUid/tasks/${task.id}"
         return try {
             val uid = requireUserId()
             val docRef = userDoc(uid).collection("tasks").document(task.id)
@@ -447,7 +455,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun toggleTaskPaused(task: WorkspaceTask): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/tasks/${task.id}"
+        var path = "users/$ownerUid/tasks/${task.id}"
         return try {
             val uid = requireUserId()
             val docRef = userDoc(uid).collection("tasks").document(task.id)
@@ -468,7 +476,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun deleteTask(taskId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/tasks/$taskId"
+        var path = "users/$ownerUid/tasks/$taskId"
         return try {
             val uid = requireUserId()
             val docRef = userDoc(uid).collection("tasks").document(taskId)
@@ -492,7 +500,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         targetMonthKey: String,
         createTemplateTasksForNewMonth: Boolean,
     ): Result<Int> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/tasks"
+        var path = "users/$ownerUid/tasks"
         return try {
             val uid = requireUserId()
             val tasksCol = userDoc(uid).collection("tasks")
@@ -560,7 +568,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         notes: String,
         completedDeliverables: List<String>,
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyMilestones/${milestone.id}"
+        var path = "users/$ownerUid/studyMilestones/${milestone.id}"
         return try {
             val uid = requireUserId()
             val docRef = userDoc(uid).collection("studyMilestones").document(milestone.id)
@@ -590,7 +598,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         notes: String,
     ): Result<Unit> {
         val docId = platform.name.lowercase()
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/integrations/$docId"
+        var path = "users/$ownerUid/integrations/$docId"
         return try {
             val uid = requireUserId()
             val docRef = userDoc(uid).collection("integrations").document(docId)
@@ -643,7 +651,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         requiresApproval: Boolean,
         approvalNote: String?,
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/chatMessages"
+        var path = "users/$ownerUid/chatMessages"
         return try {
             val uid = requireUserId()
             val cleanContent = content.trim().take(16000)
@@ -670,7 +678,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun clearChatHistory(): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/chatMessages"
+        var path = "users/$ownerUid/chatMessages"
         return try {
             val uid = requireUserId()
             val docs = userDoc(uid).collection("chatMessages").get().await().documents

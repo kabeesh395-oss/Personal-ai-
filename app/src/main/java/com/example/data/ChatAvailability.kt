@@ -14,6 +14,7 @@ internal fun chatFailureMessage(error: Throwable): String {
         .joinToString(" ") { "${it.javaClass.simpleName} ${it.message.orEmpty()}" }.lowercase()
     fun has(vararg keys: String) = keys.any { it in details }
     return when {
+        has("workspace account changed") -> "Your account changed. Sign in again before sending a message."
         has("app check", "appcheck", "recaptcha", "attestation") ->
             "Google couldn’t verify this app. Check your connection and automatic date and time, then try again."
         has("default firebaseapp", "firebase is not configured") -> OFFLINE_BUILD_MESSAGE

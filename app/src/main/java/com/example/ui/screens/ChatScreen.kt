@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
@@ -128,7 +129,8 @@ fun ChatScreen(
     var attachedContent by remember(activeThreadId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
-    val isBusy = streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming
+    val isBusy = streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming ||
+        streamState is ChatStreamState.UnsavedReply
 
     // Zero-permission Android Storage Access Framework document picker
     val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -326,14 +328,30 @@ fun ChatScreen(
                 }
             }
 
+            if (streamState is ChatStreamState.UnsavedReply) {
+                item(key = "unsaved_reply") {
+                    GlassCard(glowColor = NeonRose, contentPadding = 12.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Reply not saved to cloud history. Copy it before dismissing.",
+                                color = NeonRose, style = MaterialTheme.typography.bodySmall)
+                            SelectionContainer {
+                                ChatMarkdownView(raw = streamState.text, accent = agentColor(streamState.agent))
+                            }
+                            TextButton(onClick = onClearError) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+
             if (streamState is ChatStreamState.Error) {
                 item(key = "stream_error") {
                     GlassCard(glowColor = NeonRose, contentPadding = 12.dp) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(streamState.message, style = MaterialTheme.typography.bodySmall, color = NeonRose, modifier = Modifier.weight(1f))
                             Column {
-                                if (lastQuestion.isNotEmpty() && inputText.isBlank()) {
-                                    TextButton(onClick = { inputText = lastQuestion; onClearError() }) {
+                                val retryQuestion = streamState.retryText ?: lastQuestion
+                                if (retryQuestion.isNotEmpty() && inputText.isBlank()) {
+                                    TextButton(onClick = { inputText = retryQuestion; onClearError() }) {
                                         Text("Edit question")
                                     }
                                 }

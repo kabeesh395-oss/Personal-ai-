@@ -44,7 +44,8 @@ sealed interface ChatStreamState {
     data object Idle : ChatStreamState
     data class Loading(val agent: AgentId) : ChatStreamState
     data class Streaming(val agent: AgentId, val text: String) : ChatStreamState
-    data class Error(val message: String) : ChatStreamState
+    data class Error(val message: String, val retryText: String? = null) : ChatStreamState
+    data class UnsavedReply(val agent: AgentId, val text: String) : ChatStreamState
 }
 
 class WorkspaceViewModel(
@@ -118,7 +119,7 @@ class WorkspaceViewModel(
     }
 
     fun clearChatError() {
-        if (_chatStreamState.value is ChatStreamState.Error) {
+        if (_chatStreamState.value is ChatStreamState.Error || _chatStreamState.value is ChatStreamState.UnsavedReply) {
             _chatStreamState.value = ChatStreamState.Idle
         }
     }
@@ -302,7 +303,8 @@ class WorkspaceViewModel(
     ) {
         val text = rawText.trim()
         if (text.isEmpty()) return
-        if (_chatStreamState.value is ChatStreamState.Loading || _chatStreamState.value is ChatStreamState.Streaming) {
+        if (_chatStreamState.value is ChatStreamState.Loading || _chatStreamState.value is ChatStreamState.Streaming ||
+            _chatStreamState.value is ChatStreamState.UnsavedReply) {
             return
         }
 
@@ -323,46 +325,53 @@ class WorkspaceViewModel(
         viewModelScope.launch {
             _chatStreamState.value = ChatStreamState.Loading(agent)
             // Persist user message first
-            repository.saveChatMessage(
-                agentId = agent,
-                role = MessageRole.USER,
-                content = text,
-                requiresApproval = false,
-                approvalNote = null,
-            ).onFailure { err ->
-                Log.w(TAG, "Could not persist user chat message: ${err.message}")
-            }
-
             try {
+                repository.requireActiveOwner()
+                val savedQuestion = repository.saveChatMessage(
+                    agentId = agent,
+                    role = MessageRole.USER,
+                    content = text,
+                    requiresApproval = false,
+                    approvalNote = null,
+                )
+                if (savedQuestion.isFailure) {
+                    _chatStreamState.value = ChatStreamState.Error(
+                        "Could not save your question to cloud history. Edit it and try again.", text
+                    )
+                    return@launch
+                }
+                repository.requireActiveOwner()
                 val fullReply = aiRepository.streamAgentReply(
                     agent = agent,
                     userMessage = text,
                     history = currentHistory,
                     workspaceContext = ctx,
                     onChunk = { partial ->
+                        repository.requireActiveOwner()
                         _chatStreamState.value = ChatStreamState.Streaming(agent, partial)
                     },
                 )
+                repository.requireActiveOwner()
                 val approvalNote = aiRepository.detectRequiresApproval(agent, text, fullReply)
-                repository.saveChatMessage(
+                val savedReply = repository.saveChatMessage(
                     agentId = agent,
                     role = MessageRole.AGENT,
                     content = fullReply,
                     requiresApproval = approvalNote != null,
                     approvalNote = approvalNote,
-                ).onFailure { err ->
-                    _snackbarMessage.value = err.message ?: "Reply shown, but failed to save to history."
-                }
-                _chatStreamState.value = ChatStreamState.Idle
+                )
+                // A failed persistence operation must not make a valid AI response disappear.
+                _chatStreamState.value = if (savedReply.isSuccess) ChatStreamState.Idle
+                    else ChatStreamState.UnsavedReply(agent, fullReply)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI request timed out after fallback", e)
-                _chatStreamState.value = ChatStreamState.Error("AI response timed out. Please try again.")
+                _chatStreamState.value = ChatStreamState.Error("AI response timed out. Please try again.", text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "AI generation failed (${e.javaClass.simpleName})")
                 _chatStreamState.value = ChatStreamState.Error(
-                    com.example.data.chatFailureMessage(e)
+                    com.example.data.chatFailureMessage(e), text
                 )
             }
         }
