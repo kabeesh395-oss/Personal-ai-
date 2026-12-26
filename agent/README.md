@@ -4,19 +4,32 @@ One Paperclip agent with all the requested skills and tool references attached. 
 
 ## One agent, many capabilities
 
-Paperclip is the control plane. The agent's `SKILL.md` routes requests to design, architecture, coding, career, research, writing, video, mobile development, and authorized reverse-engineering capabilities. Import all skill-containing repos with `Import-Reviewed-Skills.ps1`, then open **Kabeesh Personal Intelligence → Skills** and enable every imported skill on this one agent. Paperclip reads skill descriptions and loads task-relevant skills as needed, so the agent does not need to paste every full skill into every prompt.
+Paperclip is the control plane. The agent's `SKILL.md` routes requests to design, architecture, coding, career, research, writing, video, mobile development, and authorized reverse-engineering capabilities. Run `Import-Reviewed-Skills.ps1` to import the agent's core instructions plus every requested repository that publishes `SKILL.md` files. Then open **Kabeesh Personal Intelligence → Skills** and enable all imported skills on this one agent. Paperclip reads skill descriptions and loads task-relevant skill content as needed.
 
-Some links are full tools/frameworks rather than skills:
+The repos provide different kinds of capability:
 
-- **REA** is the official reverse-engineering MCP/CLI repository. `rea.tools` maps to `morluto/rea`.
-- **HyperFrames**, **Open Design**, and **Career Ops** are applications/toolchains that also publish skills. Their skills are imported, but their app or MCP may need separate setup before the agent can use the full runtime.
-- **React Native** is a framework and documentation source, not an installable agent skill.
+- **REA** is the official reverse-engineering MCP/CLI repository. The `rea.tools` link maps to `morluto/rea`.
+- **HyperFrames**, **Open Design**, and **Career Ops** publish skills and also have tool/app runtimes. Import makes their instructions available; it does not install their full CLIs, MCP servers, or application dependencies.
+- **React Native** is a framework and documentation source, not an installable agent skill. The agent uses the official repo/docs when a React Native task comes in.
 - **Addy Osmani** is a GitHub profile; use a specific public repository as a reference when relevant.
-- Paperclip imports instructions/support files. It does not run the repositories' setup scripts or install all app dependencies.
+- Paperclip imports skill instructions and support files. It does not run the repositories' setup scripts.
+
+## Runtime integrations
+
+The agent checks for these before claiming a capability is ready:
+
+- **REA:** official setup `npx rea-agents setup`; requires a compatible local agent/MCP runtime and may need platform-specific analysis tools.
+- **Open Design:** `od mcp install opencode` for a local OpenCode adapter; requires the Open Design runtime.
+- **HyperFrames:** use its CLI skills for local video work; render needs Node 22.19+ and FFmpeg. Hosted provider features may use credits.
+- **Career Ops:** `npx @santifer/career-ops init` creates a job-search workspace; keep CV/profile data private and stop before submission.
+- **Last 30 Days:** some data sources need optional API keys or have quotas.
+- **React Native:** use official docs and project-local dependencies only for React Native tasks.
+
+Paid providers, hosted credits, CV transmission, and account connections are not silently enabled. The agent asks before paid or consequential actions.
 
 ## Cost and uptime
 
-Paperclip software and local Ollama inference can cost $0. A host still needs power and internet. A local model avoids token billing but uses host memory, disk, and compute. Hosted APIs, HeyGen credits, and optional research sources can cost money or have quotas; the agent must ask before using paid credits and never silently switch providers.
+Paperclip software and local Ollama inference can cost $0. A host still needs power and internet. Local models avoid token billing but use host memory, disk, and compute. Hosted APIs, HeyGen credits, and optional research sources may cost money or have quotas; the agent must ask before using paid credits and never silently switch providers.
 
 The Instabox VM described for this project is capped at 2 hours per run (up to 8 hours with use), so it cannot guarantee 24/7 availability. Android WorkManager can run periodic jobs but is not an always-running server.
 
@@ -47,18 +60,12 @@ ollama launch opencode
 
 In Paperclip, create exactly one agent named **Kabeesh Personal Intelligence**, select the OpenCode local adapter, and paste the instructions from `SKILL.md`. Choose a local model that fits the host memory. Paperclip must be able to reach the same local OpenCode installation.
 
-Then import the full skill set:
+Then import and attach all skill files:
 
 ```powershell
 .\agent\Import-Reviewed-Skills.ps1
 ```
 
-The script imports every supplied repository that contains skills. It does not execute any imported scripts or install full applications. Review Paperclip's audit results, then enable all imported skills on the one agent. Use the agent's private tailnet URL on your phone and add it to the home screen.
-
-Install or configure REA/Open Design MCP, HyperFrames CLI, and Career Ops only when a task needs that capability. For any missing dependency, the agent should say exactly what is unavailable and continue with the supported capabilities.
-
-## Mobile operation
-
-Use Paperclip on the phone to submit tasks, view plans and logs, and approve or reject work. For recurring work, use low-frequency routines/heartbeats. Keep public actions, submissions, messages, purchases, account/security changes, deletions, and public deployments behind explicit approval.
+The script imports every supplied repo that contains skills. It does not run external scripts or install full apps. Review Paperclip's audit results, then enable all imported skills on the one agent. Use the agent's private tailnet URL on your phone and add it to the home screen.
 
 No private keys or account tokens belong in this folder.
