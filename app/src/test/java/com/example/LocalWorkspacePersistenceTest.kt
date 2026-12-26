@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AgentId
 import com.example.data.MilestoneStatus
+import com.example.data.MessageRole
 import com.example.data.TaskCategory
 import com.example.data.TaskPriority
 import com.example.data.TaskRecurrence
@@ -88,6 +89,53 @@ class LocalWorkspacePersistenceTest {
             vm.viewModelScope.cancel()
             Dispatchers.resetMain()
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun failedChatSaveRollsBackAndStopsBeforeAiCall() = runBlocking {
+        repo.ensureInitialized().getOrThrow()
+        fun failThreadTouch() {
+            // Fail the second write, after the message insert.
+            db.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER fail_chat_touch BEFORE UPDATE ON local_chat_threads " +
+                    "BEGIN SELECT RAISE(ABORT, 'forced thread update failure'); END"
+            )
+        }
+        fun restoreThreadTouch() {
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_chat_touch")
+        }
+
+        failThreadTouch()
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        val vm = LocalWorkspaceViewModel(repo)
+        try {
+            vm.sendMessage("Synthetic question")
+            val failure = withTimeout(10_000) {
+                vm.chatStreamState.first { it is ChatStreamState.Error }
+            } as ChatStreamState.Error
+            assertTrue(failure.message.contains("No AI request was sent"))
+            assertTrue(repo.observeChatMessages().first().isEmpty())
+            vm.clearChatError()
+            assertEquals(ChatStreamState.Idle, vm.chatStreamState.value)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+        restoreThreadTouch()
+
+        // Retry the local save only; intentional message creation remains supported.
+        repo.saveChatMessage(AgentId.MANAGER, MessageRole.USER, "Synthetic question", false, null).getOrThrow()
+        assertEquals(1, repo.observeChatMessages().first().size)
+        failThreadTouch()
+        assertTrue(repo.saveChatMessage(AgentId.MANAGER, MessageRole.AGENT, "Synthetic answer", false, null).isFailure)
+        assertEquals(1, repo.observeChatMessages().first().size)
+        restoreThreadTouch()
+        repo.saveChatMessage(AgentId.MANAGER, MessageRole.AGENT, "Synthetic answer", false, null).getOrThrow()
+        val saved = repo.observeChatMessages().first()
+        assertEquals(2, saved.size)
+        assertEquals(1, saved.count { it.content == "Synthetic question" })
+        assertEquals(1, saved.count { it.content == "Synthetic answer" })
     }
 
     @Test

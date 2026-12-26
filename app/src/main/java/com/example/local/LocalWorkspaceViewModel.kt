@@ -175,7 +175,7 @@ class LocalWorkspaceViewModel(
     }
 
     fun clearChatError() {
-        if (_chatStreamState.value is ChatStreamState.Error) {
+        if (_chatStreamState.value is ChatStreamState.Error || _chatStreamState.value is ChatStreamState.UnsavedReply) {
             _chatStreamState.value = ChatStreamState.Idle
         }
     }
@@ -502,7 +502,9 @@ class LocalWorkspaceViewModel(
     ) {
         val text = rawText.trim()
         if (text.isEmpty()) return
-        if (_chatStreamState.value is ChatStreamState.Loading || _chatStreamState.value is ChatStreamState.Streaming) {
+        val streamState = _chatStreamState.value
+        if (streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming ||
+            streamState is ChatStreamState.UnsavedReply) {
             return
         }
         val modelProfile = AiModelProfile.fromRaw(profile.value.preferredAiModel)
@@ -555,7 +557,10 @@ class LocalWorkspaceViewModel(
                     approvalNote = null,
                     threadId = threadId,
                     attachmentLabel = attachmentLabel,
-                )
+                ).onFailure { error ->
+                    reportFailedChatSave(error)
+                    return@launch
+                }
 
                 if (agent == AgentId.MANAGER && useOrchestratorForManager) {
                     val report = orchestrator.executeOrchestration(
@@ -602,7 +607,10 @@ class LocalWorkspaceViewModel(
                         requiresApproval = report.requiresApproval,
                         approvalNote = report.approvalNote,
                         threadId = threadId,
-                    )
+                    ).onFailure { error ->
+                        reportFailedChatSave(error, agent, report.finalReply)
+                        return@launch
+                    }
                 } else {
                     val fullReply = aiRepository.streamAgentReplyWithProfile(
                         agent = agent,
@@ -622,7 +630,10 @@ class LocalWorkspaceViewModel(
                         requiresApproval = approvalNote != null,
                         approvalNote = approvalNote,
                         threadId = threadId,
-                    )
+                    ).onFailure { error ->
+                        reportFailedChatSave(error, agent, fullReply)
+                        return@launch
+                    }
                 }
                 _chatStreamState.value = ChatStreamState.Idle
             } catch (e: TimeoutCancellationException) {
@@ -636,6 +647,16 @@ class LocalWorkspaceViewModel(
                     com.example.data.chatFailureMessage(e)
                 )
             }
+        }
+    }
+
+    private fun reportFailedChatSave(error: Throwable, agent: AgentId = _selectedAgent.value, unsavedReply: String? = null) {
+        if (error is CancellationException) throw error
+        Log.w(TAG, "Local chat save failed (${error.javaClass.simpleName})")
+        _chatStreamState.value = if (unsavedReply == null) {
+            ChatStreamState.Error("Your question could not be saved. No AI request was sent. Edit it and try again.")
+        } else {
+            ChatStreamState.UnsavedReply(agent, unsavedReply)
         }
     }
 

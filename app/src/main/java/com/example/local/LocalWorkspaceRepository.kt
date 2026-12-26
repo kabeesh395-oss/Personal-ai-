@@ -628,21 +628,23 @@ class LocalWorkspaceRepository(
         threadId: String = "default",
         attachmentLabel: String? = null,
     ): Result<Unit> = runCatching {
-        val now = System.currentTimeMillis()
-        chatDao.insertMessage(
-            LocalChatMessageEntity(
-                id = UUID.randomUUID().toString(),
-                agentId = agentId.name,
-                role = role.name,
-                content = content.trim().take(10000),
-                requiresApproval = requiresApproval,
-                approvalNote = approvalNote,
-                createdAtMs = now,
-                threadId = threadId,
-                attachmentLabel = attachmentLabel?.take(120),
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            chatDao.insertMessage(
+                LocalChatMessageEntity(
+                    id = UUID.randomUUID().toString(),
+                    agentId = agentId.name,
+                    role = role.name,
+                    content = content.trim().take(10000),
+                    requiresApproval = requiresApproval,
+                    approvalNote = approvalNote,
+                    createdAtMs = now,
+                    threadId = threadId,
+                    attachmentLabel = attachmentLabel?.take(120),
+                )
             )
-        )
-        db.chatThreadDao().touchThread(threadId, now)
+            db.chatThreadDao().touchThread(threadId, now)
+        }
     }
 
     suspend fun clearChatHistory(threadId: String? = null): Result<Unit> = runCatching {
